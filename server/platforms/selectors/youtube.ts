@@ -41,6 +41,9 @@ export const YT = {
     step: 'ytcp-uploads-dialog ytcp-uploads-content-ratings',
     noneOfTheAbove: 'ytcp-uploads-dialog ytcp-checkbox-lit.all-none-checkbox #checkbox',
     submit: 'ytcp-uploads-dialog #submit-questionnaire-button',
+    /** Fallbacks by name. The step's tab title (seen 2026-11 in French: "Éligibilité aux annonces"). */
+    stepTab: /^(ad suitability|éligibilité aux annonces|adéquation (des|aux) annonces|ملاءمة الإعلانات|مدى ملاءمة الإعلانات)/i,
+    noneName: /none of the above|aucun(e)? de(s)? (ces )?(éléments|options|contenus)? ?ci-dessus|aucun de ces éléments|لا شيء مما سبق|لا شيء مما ورد/i,
   },
   /** Present on the Visibility step. */
   visibilityStep: ['ytcp-uploads-dialog ytcp-uploads-review', 'ytcp-uploads-dialog #privacy-radios'],

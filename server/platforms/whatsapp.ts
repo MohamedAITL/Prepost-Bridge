@@ -25,6 +25,15 @@ const sendButton = (page: Page) => page.getByRole('button', { name: WA.sendButto
 /** Media waiting to be sent. All channels share one tab, so opening another channel would discard it. */
 const mediaTrayOpen = async (page: Page) => (await page.getByRole('button', { name: WA.mediaTraySend }).filter({ visible: true }).count()) > 0;
 
+/**
+ * A channel row's own text: "Chaîne ChoufSport" or "ChoufSport 18:02 <last message>". The last
+ * message can contain any word (the name "بنشرقي" holds "نشر", publish), which made the publish
+ * guard refuse to open the channel. Only text starting with this channel's name is exempt.
+ */
+export function channelRowText(name: string): RegExp {
+  return new RegExp(`^(${WA.channelRowPrefix}\\s+)?${escapeRegex(name)}(\\s|$)`, 'i');
+}
+
 /** Open the channel and return its composer. Exact name match, confirmed in the channel's header. */
 async function openChannel(page: Page, name: string): Promise<Locator> {
   await openChannelsList(page);
@@ -32,7 +41,7 @@ async function openChannel(page: Page, name: string): Promise<Locator> {
   await row.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => {
     throw new Error(`The channel "${name}" isn't in your WhatsApp channel list.`);
   });
-  await safeClick(row, `Channel "${name}"`);
+  await safeClick(row, `Channel "${name}"`, { allowLabels: channelRowText(name) });
   const open = page.locator(WA.header).getByRole('button', { name: new RegExp(`^${escapeRegex(name)}(\\s|$)`) });
   if (!(await pollUntil(async () => (await open.count()) > 0, 15_000))) throw new Error(`WhatsApp didn't open the channel "${name}".`);
   const box = composer(page);
@@ -91,6 +100,13 @@ export const whatsappModule: PlatformModule = {
     ctx.setStatus('preparing', `Opening the channel "${channel}"…`, 25);
     const box = await ctx.step('Open the channel', () => openChannel(page, channel));
     ctx.check(`Channel "${channel}"`, 'pass');
+    // An earlier post's text still unsent in this channel would be replaced: wait until it's sent.
+    if ((await readFieldText(box).catch(() => '')).trim()) {
+      ctx.setStatus('needs_attention', `An earlier text is waiting in "${channel}"`, 28);
+      await ctx.waitForUser(`A text is still waiting to be sent in "${channel}". Press Show tab, send it or clear it there, and this post carries on.`, {
+        until: async () => !(await readFieldText(box).catch(() => 'x')).trim(),
+      });
+    }
 
     const boxLabel = (await box.getAttribute('aria-label')) ?? '';
     const caption = page.locator(`[contenteditable="true"]:not([aria-label=${JSON.stringify(boxLabel)}])`).filter({ visible: true }).first();

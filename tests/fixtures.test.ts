@@ -8,7 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { metaModule, publishedDialogShown } from '../server/platforms/meta';
-import { readWhatsAppChannels, whatsappModule } from '../server/platforms/whatsapp';
+import { channelRowText, readWhatsAppChannels, whatsappModule } from '../server/platforms/whatsapp';
+import { forbiddenReason } from '../server/automation/safeActions';
 import { wordpressModule } from '../server/platforms/wordpress';
 import { xModule } from '../server/platforms/x';
 import { advanceToVisibility, youtubeStudioModule } from '../server/platforms/youtubeStudio';
@@ -261,12 +262,22 @@ const WA_FIXTURE = `<!doctype html><meta charset="utf-8">
   document.querySelector('#photos').addEventListener('click', () => document.querySelector('#photo-input').click());
   document.querySelector('#sticker-input').addEventListener('change', () => { window.stickerUsed = true; });
   document.querySelector('#photo-input').addEventListener('change', () => { tray.hidden = false; menu.hidden = true; send.setAttribute('aria-label', 'Envoyer 1 élément sélectionné'); refresh(); });
-  send.addEventListener('click', () => { window.sent.push(tray.hidden ? box.textContent : 'media+' + caption.textContent); box.textContent = caption.textContent = ''; tray.hidden = true; send.setAttribute('aria-label', 'Envoyer'); refresh(); });
-  document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelector('#main').hidden = false;
-    document.querySelector('#title').textContent = b.textContent + ' Chaîne vérifiée';
-    footer.hidden = b.textContent === 'MAP';
-  }));
+  let current = null;
+  send.addEventListener('click', () => {
+    const text = tray.hidden ? box.textContent : caption.textContent;
+    window.sent.push(tray.hidden ? text : 'media+' + text);
+    if (current) current.textContent = current.dataset.name + ' 18:02 ' + text;
+    box.textContent = caption.textContent = ''; tray.hidden = true; send.setAttribute('aria-label', 'Envoyer'); refresh();
+  });
+  document.querySelectorAll('nav button').forEach((b) => {
+    b.dataset.name = b.textContent;
+    b.addEventListener('click', () => {
+      current = b;
+      document.querySelector('#main').hidden = false;
+      document.querySelector('#title').textContent = b.dataset.name + ' Chaîne vérifiée';
+      footer.hidden = b.dataset.name === 'MAP';
+    });
+  });
 </script>`;
 
 async function whatsappPage() {
@@ -317,6 +328,37 @@ test('WhatsApp: a media tray left open is never discarded; a follow-only channel
   await context.close();
 });
 
+test('WhatsApp: several posts in a row to one channel; the last message never blocks opening it; an unsent text is never replaced', async () => {
+  const { context, page } = await whatsappPage();
+  const post = (text: string) => ({ targets: ['whatsapp' as const], text, media: [], whatsapp: { channel: 'ChoufTV' } });
+  const sent = () => page.evaluate(() => (window as unknown as { sent: string[] }).sent);
+  // Seen 2026-11-07: once sent, the first post shows in the channel's row, and "بنشرقي" holds "نشر" (publish).
+  const headline = 'الثنائي داري وبنشرقي حاضرين في التشكيل الرسمي';
+  for (const text of [headline, 'خبر ثاني']) {
+    const { ctx, checks } = testContext(page, post(text), true);
+    await whatsappModule.prepare(ctx);
+    assert.deepEqual(checks.filter((c) => c.state !== 'pass'), [], JSON.stringify(checks));
+    await whatsappModule.publish(ctx);
+  }
+  assert.deepEqual(await sent(), [headline, 'خبر ثاني']);
+  assert.match(await page.getByRole('button', { name: 'Chaîne ChoufTV', exact: true }).innerText(), /^ChoufTV 18:02 /);
+
+  // Auto-publish off: a text still unsent in the channel is waited for, not silently replaced.
+  await whatsappModule.prepare(testContext(page, post('أول'), false).ctx);
+  const second = testContext(page, post('ثاني'), false);
+  await whatsappModule.prepare(second.ctx);
+  assert.ok(second.waits.some((w) => /A text is still waiting to be sent in "ChoufTV"/.test(w)), JSON.stringify(second.waits));
+  await context.close();
+});
+
+test('the WhatsApp row exemption covers only that channel', () => {
+  const desc = { names: ['Chaîne ChoufSport', 'ChoufSport 18:02 الثنائي داري وبنشرقي حاضرين'], matchedForbiddenSelector: null, isSubmit: false, tag: 'div' };
+  assert.equal(forbiddenReason(desc, channelRowText('ChoufSport')), null);
+  assert.match(forbiddenReason(desc, channelRowText('Chouf')) ?? '', /publishing keyword/, 'a shorter name is not the same channel');
+  assert.match(forbiddenReason({ ...desc, names: ['Publish'] }, channelRowText('ChoufSport')) ?? '', /final-submission/);
+  assert.match(forbiddenReason({ ...desc, isSubmit: true }, channelRowText('ChoufSport')) ?? '', /submit/);
+});
+
 const AD_FIXTURE = `<!doctype html><meta charset="utf-8"><style>ytcp-uploads-dialog, ytcp-uploads-dialog * { display: block; min-height: 10px; } [hidden] { display: none !important; }</style>
 <ytcp-uploads-dialog>
   <div role="tab" aria-selected="true">Ad suitability</div>
@@ -337,19 +379,27 @@ const AD_FIXTURE = `<!doctype html><meta charset="utf-8"><style>ytcp-uploads-dia
 }
 </script>`;
 
-test('YouTube Ad suitability: answered only when you confirmed it for this post', async () => {
+test('YouTube Ad suitability: always answered "None of the above"', async () => {
   const page = await browser.newPage();
   const submitted = () => page.evaluate(() => (window as unknown as { submitted: boolean }).submitted);
-
-  await page.setContent(AD_FIXTURE);
-  assert.equal(await advanceToVisibility(page, false), 'Ad suitability');
-  assert.equal(await submitted(), false, 'without your tick the rating stays untouched');
-
   await page.setContent(AD_FIXTURE);
   let rated = 0;
-  assert.equal(await advanceToVisibility(page, true, () => rated++), null);
+  assert.equal(await advanceToVisibility(page, () => rated++), null);
   assert.equal(await submitted(), true);
   assert.equal(rated, 1);
+
+  // French Studio without the usual element names: found by the tab title and the checkbox's name.
+  await page.setContent(
+    AD_FIXTURE.replace('>Ad suitability<', '>Éligibilité aux annonces<')
+      .replaceAll('ytcp-uploads-content-ratings', 'div')
+      .replace('<ytcp-checkbox-lit class="all-none-checkbox">', '<span>')
+      .replace('</ytcp-checkbox-lit>', '</span>')
+      .replace('aria-label="None of the above">None', 'aria-label="Aucun de ces éléments">Aucun')
+      .replace("$('div').hidden = true;", "$('#checkbox').hidden = true;"),
+  );
+  const logs: string[] = [];
+  assert.equal(await advanceToVisibility(page, undefined, (m) => logs.push(m)), null, JSON.stringify(logs));
+  assert.equal(await submitted(), true);
   await page.close();
 });
 
@@ -544,6 +594,45 @@ const META_REEL_FIXTURE = `<!doctype html><meta charset="utf-8">
   document.getElementById('thumb-link').onclick = (e) => { e.preventDefault(); document.getElementById('thumb-file').click(); };
   document.getElementById('thumb-file').onchange = () => { const i = document.createElement('img'); i.width = 90; i.height = 160; i.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; document.getElementById('thumb-preview').append(i); };
 </script>`;
+
+// A Page with Facebook and Instagram whose "Post to" can be changed (listbox, aria-selected options).
+// Adding the video puts Instagram back, as Business Suite seemed to do on some runs.
+const META_POST_TO_FIXTURE = META_REEL_FIXTURE.replace(
+  '<div role="combobox" aria-labelledby="pt pv"><img alt="Facebook" width="16" height="16"><span id="pt">Post to</span><span id="pv">​ Chouf TV Live ​</span></div>',
+  `<div role="combobox" aria-labelledby="pt pv" aria-expanded="false"><span class="icons"></span><span id="pt">Post to</span><span id="pv">​ Chouf TV Live ​</span></div>
+<div role="listbox" id="dest" hidden><div role="option" data-k="fb"><img alt="Facebook" width="16" height="16">Chouf TV Live</div><div role="option" data-k="ig"><img alt="Instagram" width="16" height="16">chouftv_live</div></div>`,
+).replace(
+  '</script>',
+  `  const sel = { fb: true, ig: true };
+  const combo = document.querySelector('[role=combobox]'), list = document.getElementById('dest');
+  const draw = () => {
+    combo.querySelector('.icons').innerHTML = (sel.fb ? '<img alt="Facebook" width="16" height="16">' : '') + (sel.ig ? '<img alt="Instagram" width="16" height="16">' : '');
+    list.querySelectorAll('[role=option]').forEach((o) => o.setAttribute('aria-selected', String(sel[o.dataset.k])));
+  };
+  combo.onclick = () => { const open = combo.getAttribute('aria-expanded') === 'true'; combo.setAttribute('aria-expanded', String(!open)); list.hidden = open; };
+  list.querySelectorAll('[role=option]').forEach((o) => (o.onclick = () => { sel[o.dataset.k] = !sel[o.dataset.k]; draw(); }));
+  document.getElementById('file').addEventListener('change', () => { sel.fb = sel.ig = true; draw(); });
+  draw();
+</script>`,
+);
+
+test('Meta: Facebook only stays Facebook only, even when adding the video puts Instagram back in "Post to"', async () => {
+  const { metaModule } = await import('../server/platforms/meta');
+  const context = await browser.newContext();
+  await context.route('https://business.facebook.com/**', (route) => route.fulfill({ contentType: 'text/html', body: META_POST_TO_FIXTURE }));
+  const page = await context.newPage();
+  const { ctx, checks } = testContext(page, {
+    targets: ['facebook'],
+    text: 'Facebook seulement',
+    media: [{ item: { id: 'v', name: 'clip.mp4', mime: 'video/mp4', size: 24, kind: 'video', source: 'upload' }, path: path.join(tmp, 'clip.mp4') }],
+    thumbnail: null,
+    meta: { page: 'Chouf TV Live', confirmDestinations: false, videoAs: 'reel' },
+  });
+  await metaModule.prepare(ctx);
+  assert.deepEqual(await page.locator('[role=combobox] .icons img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('alt'))), ['Facebook']);
+  assert.equal(checks.find((c) => c.label === 'Post to')?.state, 'pass', JSON.stringify(checks));
+  await context.close();
+});
 
 test('Meta Reel: fills text, adds the video, clicks Next to the Share step, never clicks Share', async () => {
   const { metaModule } = await import('../server/platforms/meta');

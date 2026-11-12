@@ -217,12 +217,23 @@ async function preparePost(ctx: PrepareContext) {
   ctx.check('Post composer open', publish.visible ? 'pass' : 'unverified');
 }
 
-/**
- * Tick "None of the above" and submit the rating. Only for a post where you confirmed this yourself.
- */
+/** The upload dialog's current step, by its tab title ("Details", "Éligibilité aux annonces"…). */
+async function currentStepName(page: Page): Promise<string> {
+  const tab = await page.locator('ytcp-uploads-dialog').getByRole('tab', { selected: true }).first().innerText({ timeout: 3000 }).catch(() => '');
+  return tab.trim();
+}
+
+async function onAdSuitabilityStep(page: Page): Promise<boolean> {
+  return !!(await findVisible(page, [YT.adSuitability.step], 0)) || YT.adSuitability.stepTab.test(await currentStepName(page));
+}
+
+/** Tick "None of the above" and submit the rating (you chose to always answer it this way). */
 async function rateNoneOfTheAbove(page: Page) {
   const A = YT.adSuitability;
-  await safeClick(page.locator(A.noneOfTheAbove), 'None of the above', { forbiddenSelectors: YT.forbidden });
+  const dialog = page.locator('ytcp-uploads-dialog');
+  const none = page.locator(A.noneOfTheAbove).or(dialog.getByRole('checkbox', { name: A.noneName })).filter({ visible: true }).first();
+  if (!(await none.count())) throw new Error('Could not find "None of the above" on the Ad suitability step.');
+  await safeClick(none, 'None of the above', { forbiddenSelectors: YT.forbidden });
   const submit = page.locator(A.submit);
   if (!(await pollUntil(async () => (await observeOnly(submit)).enabled, 10_000, 250))) throw new Error('YouTube did not accept "None of the above".');
   await safeClick(submit, 'Submit rating', { forbiddenSelectors: YT.forbidden });
@@ -231,16 +242,20 @@ async function rateNoneOfTheAbove(page: Page) {
 /**
  * Click Next up to the Visibility step. Returns null once there, or the name of the step waiting
  * for you. The step count varies: monetized channels add Rights management and Ad suitability, and
- * Next stays disabled on Ad suitability. That rating is your own declaration to YouTube (final once
- * submitted), so it's answered only when `rateNone` says you confirmed it for this video.
+ * Next stays disabled on Ad suitability until it's answered: Prepost always answers "None of the
+ * above" (your standing choice).
  */
-export async function advanceToVisibility(page: Page, rateNone: boolean, onRated: () => void = () => undefined): Promise<string | null> {
+export async function advanceToVisibility(page: Page, onRated: () => void = () => undefined, log: (m: string) => void = () => undefined): Promise<string | null> {
   const next = page.locator(YT.nextButton);
   let rated = false;
   for (let i = 0; i < 8; i++) {
     if (await findVisible(page, YT.visibilityStep, 0)) return null;
     if (!(await pollUntil(async () => (await observeOnly(next)).enabled, 4000, 250))) {
-      if (!rateNone || rated || !(await findVisible(page, [YT.adSuitability.step], 0))) break;
+      const onAdStep = await onAdSuitabilityStep(page);
+      if (rated || !onAdStep) {
+        log(`Next stays disabled on "${(await currentStepName(page)) || '?'}"${onAdStep ? ' after answering Ad suitability' : ''}`);
+        break;
+      }
       await rateNoneOfTheAbove(page);
       rated = true;
       onRated();
@@ -252,8 +267,7 @@ export async function advanceToVisibility(page: Page, rateNone: boolean, onRated
     await new Promise((r) => setTimeout(r, 600)); // the step changes with an animation
   }
   if (await findVisible(page, YT.visibilityStep, 3000)) return null;
-  const step = await page.locator('ytcp-uploads-dialog').getByRole('tab', { selected: true }).first().innerText({ timeout: 3000 }).catch(() => '');
-  return step.trim() || 'the current step';
+  return (await currentStepName(page)) || 'the current step';
 }
 
 /** Auto-publish, channel post: press Post, then wait for the composer to empty. */
@@ -272,7 +286,7 @@ async function publishPost(ctx: PrepareContext) {
 /** Auto-publish, video: go to the Visibility step, choose the visibility (Public by default), press Publish/Save. */
 async function publishVideo(ctx: PrepareContext) {
   const { page, content } = ctx;
-  const waiting = await advanceToVisibility(page, content.youtube!.adSuitabilityNone);
+  const waiting = await advanceToVisibility(page, undefined, (m) => ctx.log(m, 'warn'));
   if (waiting) throw new Error(`Stopped before publishing: YouTube needs your answer on "${waiting}".`);
   const want = content.youtube!.visibility;
   const vis = want === 'unset' ? 'public' : want;
@@ -421,7 +435,11 @@ export const youtubeStudioModule: PlatformModule = {
     if (yt.advanceToVisibilityStep && yt.audience !== 'unset') {
       ctx.setStatus('preparing', 'Moving to the Visibility step (Next only)…', 70);
       const waiting = await ctx.step('Move to the Visibility step', () =>
-        advanceToVisibility(page, yt.adSuitabilityNone, () => ctx.check('Ad suitability: "None of the above" submitted', 'pass', 'You confirmed this for this post.')),
+        advanceToVisibility(
+          page,
+          () => ctx.check('Ad suitability: "None of the above" submitted', 'pass', 'Always answered this way (your standing choice).'),
+          (m) => ctx.log(m, 'warn'),
+        ),
       );
       ctx.check('Reached Visibility step', waiting ? 'unverified' : 'pass', waiting ? `YouTube needs your answer on "${waiting}". Finish it in the tab, then go on to Visibility.` : undefined);
       if (!waiting && yt.visibility !== 'unset') {

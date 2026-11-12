@@ -236,6 +236,28 @@ async function setPostTo(page: Page, facebook: boolean, instagram: boolean) {
   if ((await combo.getAttribute('aria-expanded').catch(() => null)) === 'true') await safeClick(combo, 'Post to', openClose);
 }
 
+const accountNames = (fb: boolean, ig: boolean) => [fb && 'Facebook', ig && 'Instagram'].filter(Boolean).join(' + ') || 'nothing';
+
+/**
+ * Make "Post to" show exactly the wanted accounts (up to two tries) and report it as the "Post to"
+ * check. `again`: a re-check later on; if "Post to" can't be read then (e.g. a later Reel step),
+ * the earlier result stands.
+ */
+async function ensurePostTo(ctx: PrepareContext, page: Page, facebook: boolean, instagram: boolean, again = false) {
+  let dest = await postToDestinations(page);
+  for (let i = 0; dest && (dest.facebook !== facebook || dest.instagram !== instagram) && i < 2; i++) {
+    ctx.log(`"Post to" shows ${accountNames(dest.facebook, dest.instagram)}; changing it to ${accountNames(facebook, instagram)}`, again ? 'warn' : 'info');
+    await setPostTo(page, facebook, instagram);
+    dest = await postToDestinations(page);
+  }
+  if (!dest) {
+    if (!again) ctx.check('Post to', 'unverified', 'Could not read "Post to"; check it before publishing.');
+    return;
+  }
+  const right = dest.facebook === facebook && dest.instagram === instagram;
+  ctx.check('Post to', right ? 'pass' : 'fail', right ? `${accountNames(facebook, instagram)}: ${dest.label}` : `Wanted ${accountNames(facebook, instagram)}, it shows ${accountNames(dest.facebook, dest.instagram)}. Fix "Post to" in the tab.`);
+}
+
 async function currentAssetId(page: Page): Promise<string | null> {
   const href = await page.locator('a[href*="asset_id="]').first().getAttribute('href').catch(() => null);
   return href ? new URL(href, 'https://business.facebook.com').searchParams.get('asset_id') : null;
@@ -438,19 +460,8 @@ export const metaModule: PlatformModule = {
     // "Post to" starts with the Page and its linked Instagram: change it if the post wants only one.
     const wantFacebook = content.targets.includes('facebook');
     const wantInstagram = content.targets.includes('instagram');
-    let dest = await postToDestinations(page);
-    if (dest && (dest.facebook !== wantFacebook || dest.instagram !== wantInstagram)) {
-      ctx.setStatus('preparing', 'Choosing Facebook / Instagram…', 30);
-      await ctx.step('Choose Facebook / Instagram in "Post to"', () => setPostTo(page, wantFacebook, wantInstagram));
-      dest = await postToDestinations(page);
-    }
-    if (dest) {
-      const names = (fb: boolean, ig: boolean) => [fb && 'Facebook', ig && 'Instagram'].filter(Boolean).join(' + ') || '?';
-      const right = dest.facebook === wantFacebook && dest.instagram === wantInstagram;
-      ctx.check(`Posting to ${names(dest.facebook, dest.instagram)}`, right ? 'pass' : 'fail', right ? dest.label : `Wanted ${names(wantFacebook, wantInstagram)}. Fix "Post to" in the tab.`);
-    } else {
-      ctx.check('Destination', 'unverified', 'Could not read "Post to"; check it before publishing.');
-    }
+    ctx.setStatus('preparing', 'Choosing Facebook / Instagram…', 30);
+    await ctx.step('Choose Facebook / Instagram in "Post to"', () => ensurePostTo(ctx, page, wantFacebook, wantInstagram));
 
     if (opts.confirmDestinations) {
       ctx.setStatus('needs_attention', `Confirm the destination: ${targets}`, 32);
@@ -511,6 +522,8 @@ export const metaModule: PlatformModule = {
     }
 
     ctx.setStatus('verifying', 'Verifying the composer…', 90);
+    // Business Suite can switch "Post to" back to both accounts while media loads: check again.
+    await ctx.step('Check "Post to" again', () => ensurePostTo(ctx, page, wantFacebook, wantInstagram, true));
     if (content.text) {
       // On a later Reel step the text box is off screen (or gone): that's "can't check", not a failure.
       const current = await findVisible(page, META.textbox, 5000);
