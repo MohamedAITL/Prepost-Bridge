@@ -1,8 +1,15 @@
-import { fieldContains, findVisible, pollUntil, readFieldText, requireAttached, requireVisible, setFiles, visibleText, fillTextField, openUrl } from '../automation/helpers';
+import { fieldContains, findVisible, nudgeTextField, pollUntil, readFieldText, requireAttached, requireVisible, setFiles, visibleText, fillTextField, openUrl } from '../automation/helpers';
+import type { Page } from 'playwright';
 import { observeOnly } from '../automation/safeActions';
 import { detectSessionWith, openWithSession } from '../automation/session';
 import { X } from './selectors/x';
 import type { PlatformModule } from './types';
+
+/** The composer's Post button: the dialog's when the compose dialog is open (Home has its own behind it). */
+async function postButton(page: Page) {
+  const inDialog = page.locator('[role="dialog"]').getByRole('button', { name: X.postButtonName }).filter({ visible: true });
+  return (await inDialog.count()) ? inDialog.first() : page.getByRole('button', { name: X.postButtonName }).filter({ visible: true }).first();
+}
 
 export const xModule: PlatformModule = {
   id: 'x',
@@ -40,6 +47,8 @@ export const xModule: PlatformModule = {
         pollUntil(async () => {
           const err = await visibleText(page, X.mediaErrors);
           if (err) throw new Error(`X rejected the media: ${err}`);
+          const retry = page.getByRole('button', { name: X.retryUpload }).filter({ visible: true });
+          if (await retry.count()) throw new Error(`X couldn't upload the media (${await retry.first().getAttribute('aria-label')}). Check the file and press Retry.`);
           const shown = await page.locator(X.attachmentMedia).count();
           const busy = await findVisible(page, X.uploadProgress, 0);
           ctx.setStatus('uploading', `Media attached: ${Math.min(shown, expected)}/${expected}${busy ? ' (processing…)' : ''}`, 60);
@@ -53,19 +62,25 @@ export const xModule: PlatformModule = {
     }
 
     ctx.setStatus('verifying', 'Verifying the composer…', 90);
+    // X's 2026-11 composer ignores text set all at once (Post stays disabled) until a key is typed,
+    // and adding media resets that: so the keystroke comes last.
+    if (content.text) await ctx.step('Confirm the text with a keystroke', () => nudgeTextField(page, box));
     if (content.text) {
       const ok = await fieldContains(box, content.text);
       ctx.check('Post text matches', ok ? 'pass' : 'fail', ok ? undefined : 'The composer text differs from your text.');
     }
-    const post = await observeOnly(page.locator(X.postButton));
-    ctx.check('Composer open with Post button', post.visible ? 'pass' : 'unverified', post.visible && !post.enabled ? 'Post button is disabled; X may consider the post invalid (e.g. too long).' : undefined);
+    // X enables Post a moment after the keystroke.
+    const button = await postButton(page);
+    await pollUntil(async () => (await observeOnly(button)).enabled, 5000, 250);
+    const post = await observeOnly(button);
+    ctx.check('Composer open with Post button', post.visible && post.enabled ? 'pass' : 'unverified', post.visible && !post.enabled ? 'Post button is disabled; X may consider the post invalid (e.g. too long).' : undefined);
   },
 
   async publish(ctx) {
     const { page } = ctx;
     const inDialog = page.url().includes('/compose/');
     const box = await findVisible(page, X.textbox, 5000);
-    await ctx.publishClick(page.locator(X.postButton).filter({ visible: true }), 'Post');
+    await ctx.publishClick(await postButton(page), 'Post');
     // The compose dialog leaves /compose/post once sent; the inline composer on Home empties instead.
     const sent = await pollUntil(async () => {
       const emptied = !!box && !(await readFieldText(box).catch(() => 'x')).trim() && (await page.locator(X.attachmentMedia).count()) === 0;

@@ -89,6 +89,35 @@ test('X module fills text (Arabic + emoji + newlines), attaches images, never cl
   await context.close();
 });
 
+test('X 2026-11 composer: a textarea, a plain Post button that only wakes up on a keystroke', async () => {
+  const context = await browser.newContext();
+  // The redesign has no test ids; like X, Post stays disabled when text is set without a key press.
+  const body = `<!doctype html><meta charset="utf-8">
+    <nav><a href="/home">Home</a></nav>
+    <div role="dialog" aria-label="Create post">
+      <textarea aria-label="What's happening?" placeholder="What's happening?"></textarea>
+      <input type="file" accept="image/jpeg,image/png" style="display:none">
+      <div class="previews"></div>
+      <button type="button" aria-label="Schedule post">S</button>
+      <button type="button" id="post" disabled>Post</button>
+    </div>
+    <script>
+      const ta = document.querySelector('textarea'), post = document.querySelector('#post');
+      ta.addEventListener('keydown', () => setTimeout(() => { post.disabled = !ta.value.trim(); }, 0));
+      document.querySelector('input').addEventListener('change', (e) => { for (const f of e.target.files) { const i = document.createElement('img'); i.src = URL.createObjectURL(f); i.style.width = '100px'; i.style.height = '100px'; document.querySelector('.previews').append(i); } });
+      post.addEventListener('click', () => { window.published = true; });
+    </script>`;
+  await context.route('https://x.com/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+  const page = await context.newPage();
+  const media = [{ item: { id: '1', name: 'a.png', mime: 'image/png', size: PNG.length, kind: 'image' as const, source: 'upload' as const }, path: path.join(tmp, 'a.png') }];
+  const { ctx, checks } = testContext(page, { targets: ['x'], text: 'Hello\nسطر ثاني', media });
+  await xModule.prepare(ctx);
+  assert.deepEqual(checks.filter((c) => c.state !== 'pass'), [], JSON.stringify(checks));
+  assert.equal(await page.locator('textarea').inputValue(), 'Hello\nسطر ثاني', 'the keystroke leaves the text as it was');
+  assert.equal(await page.evaluate(() => (window as unknown as { published?: boolean }).published), undefined);
+  await context.close();
+});
+
 test('auto-publish: refused when off; when on, X presses Post and confirms it left the composer', async () => {
   const context = await browser.newContext();
   // Pressing Post on the mock sends you Home, like X does.

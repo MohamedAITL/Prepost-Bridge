@@ -205,6 +205,17 @@ export async function setFieldValue(field: Locator, value: string): Promise<void
   }, value);
 }
 
+/**
+ * Type a space in a filled field and delete it: the text stays the same, but editors that only
+ * react to key presses (X's 2026-11 composer keeps Post disabled otherwise) see it.
+ * Space and Backspace only, so no submit shortcut can fire.
+ */
+export async function nudgeTextField(page: Page, locator: Locator): Promise<void> {
+  await locator.focus();
+  await page.keyboard.type(' ');
+  await page.keyboard.press('Backspace');
+}
+
 export async function setFiles(input: Locator, paths: string[]) {
   const multiple = await input.evaluate((el) => (el as HTMLInputElement).multiple).catch(() => true);
   if (paths.length > 1 && !multiple) throw new Error('This upload field accepts only one file at a time.');
