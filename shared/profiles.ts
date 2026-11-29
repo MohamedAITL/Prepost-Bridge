@@ -1,4 +1,4 @@
-import { DESTINATIONS, type DestinationId, type DestinationProfile, type Draft } from './types';
+import { DESTINATIONS, type DestinationId, type DestinationProfile, type Draft, type MetaPage } from './types';
 
 /** Turn a platform on or off. YouTube turned on for a post without a video becomes a YouTube post. */
 export function setPlatformOn(draft: Draft, d: DestinationId, enabled: boolean): Draft {
@@ -35,6 +35,25 @@ export function applyProfile(draft: Draft, profile: DestinationProfile): Draft {
   };
 }
 
+/** Ticked Pages still in the saved list; Instagram only where the Page still has it; none = dropped. */
+export function keepSavedPages(ticked: MetaPage[], saved: MetaPage[]): MetaPage[] {
+  return saved.flatMap((p) => {
+    const t = ticked.find((s) => s.name === p.name);
+    const next = t && { ...t, instagram: t.instagram && p.instagram };
+    return next && (next.facebook !== false || next.instagram) ? [next] : [];
+  });
+}
+
+/** A profile without the Pages and channels that left your saved lists since it was saved. */
+export function fitProfile(profile: DestinationProfile, lists: { metaPages: MetaPage[]; youtubeChannels: string[]; whatsappChannels: string[] }): DestinationProfile {
+  return {
+    ...profile,
+    metaPages: keepSavedPages(profile.metaPages, lists.metaPages),
+    youtubeChannel: lists.youtubeChannels.includes(profile.youtubeChannel) ? profile.youtubeChannel : '',
+    whatsappChannels: profile.whatsappChannels.filter((c) => lists.whatsappChannels.includes(c)),
+  };
+}
+
 /** Order-independent fingerprint of a profile's choices (not its name). */
 function choicesKey(p: DestinationProfile): string {
   return JSON.stringify([
@@ -45,11 +64,14 @@ function choicesKey(p: DestinationProfile): string {
   ]);
 }
 
-/** The saved profile whose choices are exactly this post's, if any; `prefer` wins among equal ones. */
-export function matchingProfile(draft: Draft, profiles: DestinationProfile[], prefer = ''): DestinationProfile | undefined {
-  const current = choicesKey(profileFromDraft('', draft));
-  const matches = profiles.filter((p) => choicesKey(p) === current);
-  return matches.find((p) => p.name === prefer) ?? matches[0];
+/** This post's choices are exactly the profile's. */
+export function hasChoices(draft: Draft, profile: DestinationProfile): boolean {
+  return choicesKey(profileFromDraft('', draft)) === choicesKey(profile);
+}
+
+/** The first saved profile whose choices are exactly this post's, if any. */
+export function matchingProfile(draft: Draft, profiles: DestinationProfile[]): DestinationProfile | undefined {
+  return profiles.find((p) => hasChoices(draft, p));
 }
 
 /** Add a profile, or save over the one named `replacing` (in place, e.g. renamed). */

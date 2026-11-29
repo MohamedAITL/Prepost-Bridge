@@ -19,6 +19,7 @@ interface StoredPost {
   id: string;
   title: string;
   draft: Omit<Draft, 'media'>;
+  profile?: string;
 }
 
 function safeGet(storage: () => Storage, key: string): unknown {
@@ -84,7 +85,7 @@ function mergeDraft(saved: Partial<Draft>): Draft {
 
 function initialPosts(): BatchPost[] {
   const stored = safeGet(() => sessionStorage, BATCH_KEY) as StoredPost[] | null;
-  if (stored?.length) return stored.map((p) => ({ id: p.id, title: p.title, draft: mergeDraft(p.draft) }));
+  if (stored?.length) return stored.map((p) => ({ id: p.id, title: p.title, draft: mergeDraft(p.draft), profile: p.profile }));
   // Migrate a single saved draft from the pre-batch version.
   const old = safeGet(() => sessionStorage, OLD_DRAFT_KEY) as Draft | null;
   if (old && typeof old.sharedText === 'string' && old.platforms) return [{ id: newId(), title: 'Post 1', draft: mergeDraft(old) }];
@@ -98,9 +99,9 @@ export function useBatch() {
   const active = useMemo(() => posts.find((p) => p.id === activeId) ?? posts[0], [posts, activeId]);
 
   useEffect(() => {
-    const stored: StoredPost[] = posts.map(({ id, title, draft }) => {
+    const stored: StoredPost[] = posts.map(({ id, title, draft, profile }) => {
       const { media: _m, ...rest } = draft;
-      return { id, title, draft: rest };
+      return { id, title, draft: rest, profile };
     });
     safeSet(() => sessionStorage, BATCH_KEY, stored);
     // Defaults follow the active post.
@@ -130,6 +131,11 @@ export function useBatch() {
     [update],
   );
 
+  /** Change any posts: return the post unchanged to leave it alone. */
+  const mapPosts = useCallback((fn: (p: BatchPost) => BatchPost) => {
+    setPosts((prev) => prev.map(fn));
+  }, []);
+
   /** Apply a change to every post (used when the engine's media list reloads). */
   const updateAll = useCallback((fn: (d: Draft) => Draft) => {
     setPosts((prev) => prev.map((p) => ({ ...p, draft: fn(p.draft) })));
@@ -142,9 +148,10 @@ export function useBatch() {
     }
   }, []);
 
-  const addPost = useCallback(() => {
+  /** A new, empty post; following `profile` (whose choices `seed` puts on it) when given. */
+  const addPost = useCallback((profile?: string, seed: (d: Draft) => Draft = (d) => d) => {
     setPosts((prev) => {
-      const post: BatchPost = { id: newId(), title: nextTitle(prev), draft: freshDraft() };
+      const post: BatchPost = { id: newId(), title: nextTitle(prev), draft: seed(freshDraft()), profile };
       queueMicrotask(() => setActiveId(post.id));
       return [...prev, post];
     });
@@ -169,7 +176,7 @@ export function useBatch() {
           draft.meta = structuredClone(template.meta);
           draft.wordpress = { ...structuredClone(template.wordpress), title: '', tags: '' };
           draft.whatsapp = structuredClone(template.whatsapp);
-          added.push({ id: newId(), title: nextTitle([...prev, ...added]), draft });
+          added.push({ id: newId(), title: nextTitle([...prev, ...added]), draft, profile: prev[0].profile });
         }
         return [...prev, ...added];
       });
@@ -182,7 +189,7 @@ export function useBatch() {
       setPosts((prev) => {
         const src = prev.find((p) => p.id === id);
         if (!src) return prev;
-        const copy: BatchPost = { id: newId(), title: nextTitle(prev), draft: structuredClone(src.draft) };
+        const copy: BatchPost = { id: newId(), title: nextTitle(prev), draft: structuredClone(src.draft), profile: src.profile };
         copy.draft.youtube.adSuitabilityNone = false; // your declaration about one video, not its copy
         queueMicrotask(() => setActiveId(copy.id));
         const i = prev.findIndex((p) => p.id === id);
@@ -192,11 +199,12 @@ export function useBatch() {
     [nextTitle],
   );
 
-  const removePost = useCallback((id: string) => {
+  /** Delete these posts. Deleting them all leaves one new, empty "Post 1". */
+  const removePosts = useCallback((ids: string[]) => {
     setPosts((prev) => {
-      if (prev.length === 1) return prev;
-      const next = prev.filter((p) => p.id !== id);
-      queueMicrotask(() => setActiveId((cur) => (cur === id ? next[0].id : cur)));
+      const left = prev.filter((p) => !ids.includes(p.id));
+      const next = left.length ? left : [{ id: newId(), title: 'Post 1', draft: freshDraft(true) }];
+      queueMicrotask(() => setActiveId((cur) => (next.some((p) => p.id === cur) ? cur : next[0].id)));
       return next;
     });
   }, []);
@@ -216,10 +224,11 @@ export function useBatch() {
     update,
     updatePlatform,
     updateAll,
+    mapPosts,
     addPost,
     addIncoming,
     duplicatePost,
-    removePost,
+    removePosts,
     renamePost,
     select,
   };

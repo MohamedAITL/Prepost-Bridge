@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CopyIcon, DotsThreeIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { CheckSquareIcon, CopyIcon, DotsThreeIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
 import { enabledDestinations, planJobs } from '../../shared/validation';
 import type { BatchPost } from '../../shared/types';
 
@@ -8,25 +8,35 @@ interface Props {
   activeId: string;
   /** post id → true when that post has a blocking error. */
   errors: Record<string, boolean>;
+  /** Saved profile names: a post shows the one it follows while that profile exists. */
+  profiles: string[];
   onSelect: (id: string) => void;
   onAdd: () => void;
   onDuplicate: (id: string) => void;
-  onRemove: (id: string) => void;
+  onRemove: (ids: string[]) => void;
+  /** Make these posts follow this profile. */
+  onLink: (ids: string[], profile: string) => void;
   onRename: (id: string, title: string) => void;
 }
 
-/** Short summary for a post tab, e.g. "Reel · 3 tabs" or "nothing selected". */
-function summary(post: BatchPost): string {
-  const dests = enabledDestinations(post.draft);
-  if (dests.length === 0) return 'no platform';
+/** Short summary for a post tab: its profile, then "3 tabs" or "no platform". */
+function summary(post: BatchPost, profiles: string[]): string {
   const tabs = planJobs(post.draft).length;
-  return `${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`;
+  const what = enabledDestinations(post.draft).length === 0 ? 'no platform' : `${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`;
+  return post.profile && profiles.includes(post.profile) ? `${post.profile} · ${what}` : what;
 }
 
-export function PostStrip({ posts, activeId, errors, onSelect, onAdd, onDuplicate, onRemove, onRename }: Props) {
+export function PostStrip({ posts, activeId, errors, profiles, onSelect, onAdd, onDuplicate, onRemove, onLink, onRename }: Props) {
   const [menuId, setMenuId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
   const menuRef = useRef<HTMLDivElement>(null);
+  const chosen = picked.filter((id) => posts.some((p) => p.id === id)); // posts deleted meanwhile drop out
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked([]);
+  };
 
   useEffect(() => {
     if (!menuId) return;
@@ -39,12 +49,72 @@ export function PostStrip({ posts, activeId, errors, onSelect, onAdd, onDuplicat
 
   if (posts.length === 1 && !errors[posts[0].id] && !editingId) {
     // A single post: just the "+ New post" affordance, no clutter.
+    const profile = posts[0].profile && profiles.includes(posts[0].profile) ? posts[0].profile : '';
     return (
       <div className="post-strip">
-        <span className="post-tab is-active single">{posts[0].title}</span>
+        <span className="post-tab is-active single">
+          {posts[0].title}
+          {profile && <small> · {profile}</small>}
+        </span>
         <button type="button" className="btn small ghost" onClick={onAdd}>
           <PlusIcon size={15} aria-hidden /> New post
         </button>
+      </div>
+    );
+  }
+
+  if (selecting) {
+    const all = chosen.length === posts.length;
+    return (
+      <div className="post-strip is-selecting" role="group" aria-label="Choose posts">
+        {posts.map((p) => (
+          <label key={p.id} className={`post-tab post-pick${chosen.includes(p.id) ? ' is-picked' : ''}`}>
+            <input type="checkbox" checked={chosen.includes(p.id)} onChange={() => setPicked(chosen.includes(p.id) ? chosen.filter((x) => x !== p.id) : [...chosen, p.id])} />
+            <span className="post-tab-main">
+              <span className="post-title">{p.title}</span>
+              <small>{summary(p, profiles)}</small>
+            </span>
+          </label>
+        ))}
+        <div className="post-select-bar">
+          <button type="button" className="btn small ghost" onClick={() => setPicked(all ? [] : posts.map((p) => p.id))}>
+            {all ? 'Select none' : 'Select all'}
+          </button>
+          {profiles.length > 0 && (
+            <select
+              className="input post-link"
+              value=""
+              disabled={!chosen.length}
+              aria-label="Make the selected posts follow a profile"
+              onChange={(e) => {
+                if (e.target.value) onLink(chosen, e.target.value);
+              }}
+            >
+              <option value="">Link to profile…</option>
+              {profiles.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="btn small danger"
+            disabled={!chosen.length}
+            onClick={() => {
+              const n = chosen.length;
+              if (!window.confirm(`Delete ${n === 1 ? 'this post' : `these ${n} posts`}? ${n === 1 ? 'Its' : 'Their'} text and media are removed; anything already prepared stays in step 4.`)) return;
+              onRemove(chosen);
+              stopSelecting();
+            }}
+          >
+            <TrashIcon size={14} aria-hidden /> Delete{chosen.length ? ` (${chosen.length})` : ''}
+          </button>
+          <button type="button" className="btn small" onClick={stopSelecting}>
+            Done
+          </button>
+        </div>
       </div>
     );
   }
@@ -71,7 +141,7 @@ export function PostStrip({ posts, activeId, errors, onSelect, onAdd, onDuplicat
             <button type="button" role="tab" aria-selected={p.id === activeId} className="post-tab-main" onClick={() => onSelect(p.id)} onDoubleClick={() => setEditingId(p.id)}>
               {errors[p.id] && <span className="dot is-error" aria-label="Has errors" />}
               <span className="post-title">{p.title}</span>
-              <small>{summary(p)}</small>
+              <small>{summary(p, profiles)}</small>
             </button>
           )}
           <div className="menu-anchor" ref={menuId === p.id ? menuRef : undefined}>
@@ -106,7 +176,7 @@ export function PostStrip({ posts, activeId, errors, onSelect, onAdd, onDuplicat
                   className="danger"
                   disabled={posts.length === 1}
                   onClick={() => {
-                    onRemove(p.id);
+                    onRemove([p.id]);
                     setMenuId(null);
                   }}
                 >
@@ -120,6 +190,11 @@ export function PostStrip({ posts, activeId, errors, onSelect, onAdd, onDuplicat
       <button type="button" className="btn small ghost post-add" onClick={onAdd}>
         <PlusIcon size={15} aria-hidden /> New post
       </button>
+      {posts.length > 1 && (
+        <button type="button" className="btn small ghost post-add" onClick={() => setSelecting(true)}>
+          <CheckSquareIcon size={15} aria-hidden /> Select
+        </button>
+      )}
     </div>
   );
 }

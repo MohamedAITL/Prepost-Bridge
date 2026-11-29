@@ -181,6 +181,8 @@ export interface BatchPost {
   id: string;
   title: string;
   draft: Draft;
+  /** The profile this post follows (by name): Modify on that profile updates this post too. */
+  profile?: string;
 }
 
 export function emptyPlatformConfig(enabled = false): PlatformConfig {

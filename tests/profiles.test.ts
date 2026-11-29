@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft, type Draft } from '../shared/types';
-import { applyProfile, matchingProfile, nameTaken, profileFromDraft, putProfile } from '../shared/profiles';
+import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, nameTaken, profileFromDraft, putProfile } from '../shared/profiles';
 import { parseProfiles } from '../server/services/contentValidator';
 
 function draftWith(edit: (d: Draft) => void): Draft {
@@ -47,13 +47,25 @@ test('profiles: applying one restores its choices on another post, and nothing e
   assert.equal(matchingProfile(applied, [profileFromDraft('X only', other), saved])?.name, 'Sara · Sport');
 });
 
-test('profiles: matching ignores order, prefers the last one used, and stops when a choice changes', () => {
+test('profiles: matching ignores order and stops when a choice changes', () => {
   const saved = profileFromDraft('Sara', sport);
   const twin = { ...saved, name: 'Hamza', metaPages: [...saved.metaPages].reverse() };
+  assert.equal(hasChoices(sport, twin), true, 'same Pages in another order');
   assert.equal(matchingProfile(sport, [saved, twin])?.name, 'Sara');
-  assert.equal(matchingProfile(sport, [saved, twin], 'Hamza')?.name, 'Hamza');
   const changed = { ...sport, whatsapp: { channels: [] } };
+  assert.equal(hasChoices(changed, saved), false);
   assert.equal(matchingProfile(changed, [saved, twin]), undefined);
+});
+
+test('profiles: Pages and channels no longer saved drop out when a profile is put on a post', () => {
+  const saved = profileFromDraft('Sara', sport);
+  const lists = { metaPages: [{ name: 'ChoufSport', instagram: false }, { name: 'Other', instagram: true }], youtubeChannels: ['Other'], whatsappChannels: ['ChoufSport'] };
+  const fit = fitProfile(saved, lists);
+  assert.deepEqual(fit.metaPages, [{ name: 'ChoufSport', facebook: true, instagram: false }], '"Chouf TV" left the list; ChoufSport lost its Instagram');
+  assert.equal(fit.youtubeChannel, '');
+  assert.deepEqual(fit.whatsappChannels, ['ChoufSport']);
+  // A Page ticked for Instagram only, whose Instagram is gone, is dropped altogether.
+  assert.deepEqual(keepSavedPages([{ name: 'A', facebook: false, instagram: true }], [{ name: 'A', instagram: false }]), []);
 });
 
 test('profiles: add, modify (in place, renamed), names unique in any case; the engine keeps one per name', () => {

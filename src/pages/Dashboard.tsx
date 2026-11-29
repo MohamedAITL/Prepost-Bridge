@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BroomIcon, PaperPlaneTiltIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
 import { emptyPlatformConfig, type DestinationProfile, type MetaPage, type YouTubeChannel } from '../../shared/types';
-import { applyProfile, matchingProfile, profileFromDraft, setPlatformOn } from '../../shared/profiles';
+import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, profileFromDraft, setPlatformOn } from '../../shared/profiles';
 import { batchProblems, enabledDestinations, planBatch, planJobs, validateDraft } from '../../shared/validation';
 import { ApiError, IS_HOSTED, api, connectEngine, probeMedia, type EngineInfo } from '../api';
 import { AutomationStatus } from '../components/AutomationStatus';
@@ -36,17 +36,16 @@ function errorText(e: unknown): string {
 type EngineState = 'checking' | 'up' | 'down';
 
 export function Dashboard() {
-  const { posts, activeId, draft, update, updatePlatform, updateAll, addPost, addIncoming, duplicatePost, removePost, renamePost, select } = useBatch();
+  const { posts, activeId, draft, update, updatePlatform, updateAll, mapPosts, addPost, addIncoming, duplicatePost, removePosts, renamePost, select } = useBatch();
 
-  /** Delete a post, and any of its media files that no remaining post uses. */
-  const deletePost = (id: string) =>
+  /** Delete posts, and any of their media files that no remaining post uses. */
+  const deletePosts = (ids: string[]) =>
     run(async () => {
-      const gone = posts.find((p) => p.id === id);
-      removePost(id);
-      if (!gone) return;
-      const keptIds = new Set(posts.filter((p) => p.id !== id).flatMap((p) => p.draft.media.map((m) => m.id)));
-      await Promise.all(gone.draft.media.filter((m) => !keptIds.has(m.id)).map((m) => api.removeMedia(m.id).catch(() => undefined)));
-    });
+      const keptIds = new Set(posts.filter((p) => !ids.includes(p.id)).flatMap((p) => p.draft.media.map((m) => m.id)));
+      const orphans = new Set(posts.filter((p) => ids.includes(p.id)).flatMap((p) => p.draft.media.map((m) => m.id)).filter((id) => !keptIds.has(id)));
+      removePosts(ids);
+      await Promise.all([...orphans].map((id) => api.removeMedia(id).catch(() => undefined)));
+    }, ids.length > 1 ? `Deleted ${ids.length} posts.` : undefined);
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [jobs, setJobs] = useState<JobSnapshot[]>([]);
   const [browser, setBrowser] = useState<BrowserState | null>(null);
@@ -58,24 +57,12 @@ export function Dashboard() {
   const [ytChannels, setYtChannels] = useState<YouTubeChannel[]>([]);
   const [waChannels, setWaChannels] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<DestinationProfile[]>([]);
-  /** The profile last picked or saved here: Modify acts on it, even after its choices are changed. */
-  const [lastProfile, setLastProfile] = useState('');
 
   /** Keep the ticked Pages in sync with the saved list (renamed/removed Pages, unlinked Instagram). */
   const applyMetaPages = useCallback(
     (pages: MetaPage[]) => {
       setMetaPages(pages);
-      update((d) => ({
-        ...d,
-        meta: {
-          ...d.meta,
-          pages: pages.flatMap((p) => {
-            const ticked = d.meta.pages.find((s) => s.name === p.name);
-            const next = ticked && { ...ticked, instagram: ticked.instagram && p.instagram };
-            return next && (next.facebook !== false || next.instagram) ? [next] : [];
-          }),
-        },
-      }));
+      update((d) => ({ ...d, meta: { ...d.meta, pages: keepSavedPages(d.meta.pages, pages) } }));
     },
     [update],
   );
@@ -165,6 +152,19 @@ export function Dashboard() {
       setNotice({ kind: 'error', text: errorText(e) });
     }
   }, []);
+
+  // ---------- profiles: each post can follow one ----------
+  const activePost = posts.find((p) => p.id === activeId) ?? posts[0];
+  const linkedProfile = profiles.find((p) => p.name === activePost.profile);
+  const shownProfile = linkedProfile ?? matchingProfile(draft, profiles);
+  const savedLists = { metaPages, youtubeChannels: ytChannels.map((c) => c.name), whatsappChannels: waChannels };
+  /** These posts follow the profile: its choices go on them, minus Pages and channels no longer saved. */
+  const linkPosts = (ids: string[], name: string) => {
+    const profile = profiles.find((p) => p.name === name);
+    if (!profile) return;
+    const fit = fitProfile(profile, savedLists);
+    mapPosts((p) => (ids.includes(p.id) ? { ...p, profile: name, draft: applyProfile(p.draft, fit) } : p));
+  };
 
   const onFiles = useCallback(
     (files: File[], opts: { asCover?: boolean; youtubeOnly?: boolean; youtubeThumbnail?: boolean } = {}) => {
@@ -344,10 +344,13 @@ export function Dashboard() {
         posts={posts}
         activeId={activeId}
         errors={problemIds}
+        profiles={profiles.map((p) => p.name)}
         onSelect={select}
-        onAdd={addPost}
+        // A new post follows the same profile as the one you're on.
+        onAdd={() => addPost(linkedProfile?.name, linkedProfile && ((d) => applyProfile(d, fitProfile(linkedProfile, savedLists))))}
         onDuplicate={duplicatePost}
-        onRemove={deletePost}
+        onRemove={deletePosts}
+        onLink={linkPosts}
         onRename={renamePost}
       />
 
@@ -385,21 +388,24 @@ export function Dashboard() {
           </header>
           <ProfilePicker
             profiles={profiles}
-            active={(matchingProfile(draft, profiles, lastProfile) ?? profiles.find((p) => p.name === lastProfile))?.name ?? ''}
-            changed={!matchingProfile(draft, profiles, lastProfile) && profiles.some((p) => p.name === lastProfile)}
-            onApply={(profile) => {
-              setLastProfile(profile.name);
-              update((d) => applyProfile(d, profile));
-              // Then drop Pages and channels that are no longer in the saved lists, as on load.
-              applyMetaPages(metaPages);
-              applyYtChannels(ytChannels);
-              applyWaChannels(waChannels);
-            }}
-            onSave={(name, replacing) => {
-              setLastProfile(name);
-              run(async () => setProfiles((await api.saveProfile(profileFromDraft(name, draft), replacing)).profiles), replacing ? `Saved the changes to "${name}".` : `Added the profile "${name}".`);
-            }}
-            onDelete={(name) => run(async () => setProfiles((await api.deleteProfile(name)).profiles))}
+            active={shownProfile?.name ?? ''}
+            changed={!!linkedProfile && !hasChoices(draft, linkedProfile)}
+            followers={shownProfile ? posts.filter((p) => p.id !== activeId && p.profile === shownProfile.name).length : 0}
+            onApply={(profile) => linkPosts([activeId], profile.name)}
+            onSave={(name, replacing) =>
+              run(async () => {
+                const saved = profileFromDraft(name, draft);
+                setProfiles((await api.saveProfile(saved, replacing)).profiles);
+                // This post follows it now; the posts that followed it (by its old name) take the new choices.
+                mapPosts((p) => (p.id === activeId ? { ...p, profile: name } : replacing !== undefined && p.profile === replacing ? { ...p, profile: name, draft: applyProfile(p.draft, saved) } : p));
+              }, replacing ? `Saved the changes to "${name}".` : `Added the profile "${name}".`)
+            }
+            onDelete={(name) =>
+              run(async () => {
+                setProfiles((await api.deleteProfile(name)).profiles);
+                mapPosts((p) => (p.profile === name ? { ...p, profile: undefined } : p));
+              })
+            }
           />
           <PlatformSelector
             platforms={draft.platforms}

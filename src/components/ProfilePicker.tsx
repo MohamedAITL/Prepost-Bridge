@@ -9,6 +9,8 @@ interface Props {
   active: string;
   /** The choices were changed since `active` was picked: Modify saves them into it. */
   changed: boolean;
+  /** Other posts that follow `active`: Modify updates them too. */
+  followers: number;
   onApply: (profile: DestinationProfile) => void;
   /** Save this post's choices as a new profile, or over `replacing` (which may be renamed). */
   onSave: (name: string, replacing?: string) => void;
@@ -16,7 +18,7 @@ interface Props {
 }
 
 /** Named, saved "Choose where to post" selections: pick yours, add one, or modify yours. */
-export function ProfilePicker({ profiles, active, changed, onApply, onSave, onDelete }: Props) {
+export function ProfilePicker({ profiles, active, changed, followers, onApply, onSave, onDelete }: Props) {
   const [mode, setMode] = useState<'add' | 'modify' | null>(null);
   const [name, setName] = useState('');
   const trimmed = name.trim();
@@ -49,7 +51,11 @@ export function ProfilePicker({ profiles, active, changed, onApply, onSave, onDe
           aria-describedby="profile-hint"
         />
         <p id="profile-hint" className={`profile-hint${taken ? ' is-error' : ''}`}>
-          {taken ? 'Another profile already has this name.' : mode === 'add' ? 'Saves the choices below as a new profile.' : `Saves the choices below into "${active}". You can also rename it.`}
+          {taken
+            ? 'Another profile already has this name.'
+            : mode === 'add'
+              ? 'Saves the choices below as a new profile, followed by this post.'
+              : `Saves the choices below into "${active}"${followers ? ` and the ${followers} other ${followers > 1 ? 'posts that follow' : 'post that follows'} it` : ''}. You can also rename it.`}
         </p>
         <div className="profile-actions">
           <button type="submit" className="btn primary small" disabled={!trimmed || taken}>

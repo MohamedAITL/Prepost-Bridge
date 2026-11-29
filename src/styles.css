@@ -1710,6 +1710,35 @@ progress {
 .post-add {
   align-self: center;
 }
+/* Select mode: each post is a checkbox; the bar acts on the ticked ones. */
+.post-pick {
+  align-items: center;
+  gap: 2px;
+  padding-left: 10px;
+  cursor: pointer;
+}
+.post-pick input {
+  accent-color: var(--accent);
+}
+.post-pick.is-picked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.post-pick .post-tab-main {
+  cursor: inherit;
+}
+.post-select-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: center;
+}
+.post-link {
+  width: auto;
+  padding: 5px 10px;
+  font-size: 13px;
+}
 
 /* ---------- step 4: summary, then one section per post ---------- */
 .job-board {
