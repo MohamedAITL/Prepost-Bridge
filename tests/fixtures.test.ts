@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { metaModule, publishedDialogShown } from '../server/platforms/meta';
 import { channelRowText, readWhatsAppChannels, whatsappModule } from '../server/platforms/whatsapp';
+import { fitImage } from '../src/fitImage';
 import { forbiddenReason } from '../server/automation/safeActions';
 import { wordpressModule } from '../server/platforms/wordpress';
 import { xModule } from '../server/platforms/x';
@@ -116,6 +117,38 @@ test('X 2026-11 composer: a textarea, a plain Post button that only wakes up on 
   assert.equal(await page.locator('textarea').inputValue(), 'Hello\nسطر ثاني', 'the keystroke leaves the text as it was');
   assert.equal(await page.evaluate(() => (window as unknown as { published?: boolean }).published), undefined);
   await context.close();
+});
+
+test('thumbnails of any size: over 2 MB they become a JPEG that fits, at full size; small ones are untouched', async () => {
+  const page = await browser.newPage();
+  const r = await page.evaluate(async (src) => {
+    const fit = new Function(`return (${src})`)() as (f: File, max: number) => Promise<File>;
+    // A photo-like 2400×1350 image (a gradient with grain): several MB as PNG.
+    const c = document.createElement('canvas');
+    c.width = 2400;
+    c.height = 1350;
+    const g = c.getContext('2d')!;
+    const px = g.createImageData(c.width, c.height);
+    for (let i = 0; i < px.data.length; i += 4) {
+      const x = (i / 4) % c.width;
+      for (let k = 0; k < 3; k++) px.data[i + k] = (x / 10 + k * 60 + Math.random() * 24) % 256;
+      px.data[i + 3] = 255;
+    }
+    g.putImageData(px, 0, 0);
+    const png = await new Promise<Blob>((done) => c.toBlob((b) => done(b!), 'image/png'));
+    const big = new File([png], 'thumb.png', { type: 'image/png' });
+    const out = await fit(big, 2 * 1024 * 1024);
+    const bmp = await createImageBitmap(out);
+    const small = new File([new Uint8Array(1000)], 'small.png', { type: 'image/png' });
+    return { before: big.size, after: out.size, type: out.type, name: out.name, width: bmp.width, untouched: (await fit(small, 2 * 1024 * 1024)) === small };
+  }, fitImage.toString());
+  assert.ok(r.before > 2 * 1024 * 1024, `the test image must start over 2 MB (${r.before})`);
+  assert.ok(r.after <= 2 * 1024 * 1024, `fits YouTube's 2 MB (${r.after})`);
+  assert.equal(r.type, 'image/jpeg');
+  assert.equal(r.name, 'thumb.jpg');
+  assert.equal(r.width, 2400, 'kept at full size: lowering the quality was enough');
+  assert.equal(r.untouched, true);
+  await page.close();
 });
 
 test('X video: waits while X uploads and processes it, and never posts while it does', async () => {

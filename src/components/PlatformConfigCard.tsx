@@ -237,7 +237,7 @@ export function PlatformConfigCard({ destination: d, draft, onChange, onDraftCha
               )}
               <div className="cover-text">
                 <strong>YouTube thumbnail</strong>
-                <small>16:9, JPG, PNG or GIF, up to 2 MB. Used instead of the shared video cover.</small>
+                <small>16:9, JPG, PNG or GIF, any size (over 2 MB it's shrunk to fit YouTube). Used instead of the shared video cover.</small>
               </div>
               <div className="cover-actions">
                 <button type="button" className="btn small" onClick={() => ytThumbRef.current?.click()}>

@@ -4,6 +4,8 @@ import { emptyPlatformConfig, type DestinationProfile, type MetaPage, type YouTu
 import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, profileFromDraft, setPlatformOn } from '../../shared/profiles';
 import { batchProblems, enabledDestinations, planBatch, planJobs, validateDraft } from '../../shared/validation';
 import { ApiError, IS_HOSTED, api, connectEngine, probeMedia, type EngineInfo } from '../api';
+import { fitImage } from '../fitImage';
+import { YOUTUBE_THUMBNAIL } from '../../shared/rules';
 import { AutomationStatus } from '../components/AutomationStatus';
 import { AppLogo, BRAND_NAMES } from '../components/Brand';
 import { BridgeSetup } from '../components/BridgeSetup';
@@ -173,8 +175,10 @@ export function Dashboard() {
         setPending((p) => [...p, { key, name: file.name, progress: 0 }]);
         (async () => {
           try {
-            const hints = await probeMedia(file);
-            const item = await api.uploadMedia(file, hints, (progress) => setPending((p) => p.map((x) => (x.key === key ? { ...x, progress } : x))));
+            // A cover or thumbnail of any size is accepted: over YouTube's 2 MB it's shrunk to fit.
+            const upload = opts.asCover || opts.youtubeThumbnail ? await fitImage(file, YOUTUBE_THUMBNAIL.maxBytes) : file;
+            const hints = await probeMedia(upload);
+            const item = await api.uploadMedia(upload, hints, (progress) => setPending((p) => p.map((x) => (x.key === key ? { ...x, progress } : x))));
             update((d) =>
               opts.youtubeThumbnail
                 ? // Replaces the previous thumbnail, which would otherwise count as YouTube media.
@@ -193,6 +197,21 @@ export function Dashboard() {
 
   /** Does any post other than the active one still use this media file? */
   const usedElsewhere = useCallback((id: string) => posts.some((p) => p.id !== activeId && p.draft.media.some((m) => m.id === id)), [posts, activeId]);
+
+  /** Use one of the post's images as the video cover; one over YouTube's 2 MB is swapped for a copy that fits. */
+  const setCover = (id: string | null) => {
+    const item = draft.media.find((m) => m.id === id);
+    if (!item || item.kind !== 'image' || item.size <= YOUTUBE_THUMBNAIL.maxBytes) return update((d) => ({ ...d, coverId: id }));
+    run(async () => {
+      const original = await (await fetch(api.mediaUrl(item))).blob();
+      const small = await fitImage(new File([original], item.name, { type: item.mime }), YOUTUBE_THUMBNAIL.maxBytes);
+      const copy = await api.uploadMedia(small, await probeMedia(small), () => undefined);
+      // A cover isn't posted as media, so its smaller copy can take its place.
+      // shortcut: using it as media again afterwards keeps the smaller copy; re-add the original for full size.
+      update((d) => ({ ...d, media: d.media.map((m) => (m.id === item.id ? copy : m)), coverId: copy.id }));
+      if (!usedElsewhere(item.id)) await api.removeMedia(item.id).catch(() => undefined);
+    });
+  };
 
   const removeMedia = (id: string) =>
     run(async () => {
@@ -368,7 +387,7 @@ export function Dashboard() {
           <MediaUploader
             media={draft.media}
             coverId={draft.coverId}
-            onSetCover={(coverId) => update((d) => ({ ...d, coverId }))}
+            onSetCover={setCover}
             onUploadCover={(file) => onFiles([file], { asCover: true })}
             pending={pending}
             onFiles={onFiles}

@@ -255,7 +255,6 @@ function buildSingle(draft: Draft, d: DestinationId): DestinationContent {
       if (cover.kind !== 'image' || !rule.mimes.includes(cover.mime)) {
         issues.push({ level: 'error', message: `${label} covers must be ${rule.mimes.map((m) => m.split('/')[1].toUpperCase()).join(', ')}.` });
       }
-      if (cover.size > rule.maxBytes) issues.push({ level: 'error', message: `${label} covers must be at most ${formatBytes(rule.maxBytes)}.` });
       if (d === 'youtube') issues.push({ level: 'warning', message: 'Custom thumbnails need a verified YouTube channel.' });
     } else if (d === 'facebook') {
       issues.push({ level: 'warning', message: 'Business Suite only takes a custom cover for Reels; this video post will use Meta\'s automatic thumbnail.' });
