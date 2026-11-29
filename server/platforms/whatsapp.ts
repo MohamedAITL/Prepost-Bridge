@@ -42,7 +42,10 @@ async function openChannel(page: Page, name: string): Promise<Locator> {
     throw new Error(`The channel "${name}" isn't in your WhatsApp channel list.`);
   });
   await safeClick(row, `Channel "${name}"`, { allowLabels: channelRowText(name) });
-  const open = page.locator(WA.header).getByRole('button', { name: new RegExp(`^${escapeRegex(name)}(\\s|$)`) });
+  // The header shows the name on its own (its button's label changes with WhatsApp's wording and
+  // language, e.g. "Infos de la chaîne ChoufSport Chaîne vérifiée" since 2026-11-13). The whole
+  // text must be the name, so "ChoufTV" is never taken for "ChoufTV Live".
+  const open = page.locator(WA.header).getByText(new RegExp(`^[\\s\\u200e\\u200f]*${escapeRegex(name)}[\\s\\u200e\\u200f]*$`));
   if (!(await pollUntil(async () => (await open.count()) > 0, 15_000))) throw new Error(`WhatsApp didn't open the channel "${name}".`);
   const box = composer(page);
   if (!(await box.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false))) throw new Error(`You can't post in "${name}": only its admins have a message box.`);

@@ -307,7 +307,7 @@ const WA_FIXTURE = `<!doctype html><meta charset="utf-8">
 </nav>
 <nav><button aria-label="Chaîne Suggestion">Follow me</button></nav>
 <div id="main" hidden>
-  <header><button id="title"></button></header>
+  <header><button id="info"></button><span><span id="title"></span><span data-icon="verified"><svg><title>wds-ic-verified-filled</title></svg></span></span><span>299 K followers</span></header>
   <footer>
     <button aria-haspopup="menu" aria-label="Joindre">+</button>
     <div role="menu" hidden>
@@ -345,7 +345,9 @@ const WA_FIXTURE = `<!doctype html><meta charset="utf-8">
     b.addEventListener('click', () => {
       current = b;
       document.querySelector('#main').hidden = false;
-      document.querySelector('#title').textContent = b.dataset.name + ' Chaîne vérifiée';
+      // Seen 2026-11-13: the header's button is "Infos de la chaîne <name> Chaîne vérifiée"; the name is its own text.
+      document.querySelector('#info').setAttribute('aria-label', 'Infos de la chaîne ' + b.dataset.name + ' Chaîne vérifiée');
+      document.querySelector('#title').textContent = b.dataset.name;
       footer.hidden = b.dataset.name === 'MAP';
     });
   });
@@ -368,7 +370,7 @@ test('WhatsApp: lists only channels you can post in; prepares without sending; S
   const off = testContext(page, content, false);
   await whatsappModule.prepare(off.ctx);
   assert.deepEqual(off.checks.filter((c) => c.state !== 'pass'), [], JSON.stringify(off.checks));
-  assert.ok((await page.locator('#title').innerText()).startsWith('ChoufTV Chaîne'), 'the exact channel, not "ChoufTV Live"');
+  assert.equal(await page.locator('#title').innerText(), 'ChoufTV', 'the exact channel, not "ChoufTV Live"');
   assert.equal(await page.evaluate(() => (window as unknown as { stickerUsed: boolean }).stickerUsed), false, 'never the sticker maker: it forces the image square');
   assert.equal(await page.locator('#caption').innerText(), 'خبر عاجل 🚨', 'the caption goes in the media tray');
   assert.equal(await page.locator('[role=textbox]').innerText(), '', 'not in the message box behind it');
