@@ -12,7 +12,7 @@ import { browserManager } from './browser/browserManager';
 import { cdpRelay } from './bridge/cdpRelay';
 import { config } from './config';
 import { automationManager, BatchFailure, ValidationFailure } from './services/automationManager';
-import { parseBatch, parseDraft, parseMetaPages, parseWhatsAppChannels, parseYouTubeChannels } from './services/contentValidator';
+import { parseBatch, parseDraft, parseMetaPages, parseProfiles, parseWhatsAppChannels, parseYouTubeChannels } from './services/contentValidator';
 import { readSettings, writeSettings } from './utils/settings';
 import { incoming } from './services/incoming';
 import { MediaError, mediaStore } from './services/mediaStore';
@@ -243,6 +243,14 @@ app.post(
     res.json({ channels });
   }),
 );
+
+// ---------- "Choose where to post" profiles (one list per engine, i.e. per computer user) ----------
+app.get('/api/profiles', (_req, res) => res.json({ profiles: (readSettings().profiles as unknown[]) ?? [] }));
+app.put('/api/profiles', (req, res) => {
+  const profiles = parseProfiles(req.body?.profiles);
+  writeSettings({ profiles });
+  res.json({ profiles });
+});
 
 // ---------- posts captured from WhatsApp (via the Prepost Bridge extension) ----------
 app.get('/api/incoming', (_req, res) => res.json({ count: incoming.count() }));

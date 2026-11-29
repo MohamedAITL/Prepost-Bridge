@@ -162,6 +162,20 @@ export interface Draft {
   whatsapp: WhatsAppOptions;
 }
 
+/**
+ * A named "Choose where to post" selection (e.g. one per teammate), saved in the engine. Choices of
+ * platforms that are off are empty.
+ */
+export interface DestinationProfile {
+  name: string;
+  /** Platforms turned on. */
+  platforms: DestinationId[];
+  /** Meta Pages, each with its Facebook / Instagram tick. */
+  metaPages: MetaPage[];
+  youtubeChannel: string;
+  whatsappChannels: string[];
+}
+
 /** One post in a batch: its own text, media, cover and platform choices. */
 export interface BatchPost {
   id: string;

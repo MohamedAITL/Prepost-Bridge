@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyDraft, type Draft } from '../shared/types';
+import { applyProfile, matchingProfile, profileFromDraft, upsertProfile } from '../shared/profiles';
+import { parseProfiles } from '../server/services/contentValidator';
+
+function draftWith(edit: (d: Draft) => void): Draft {
+  const d = emptyDraft();
+  edit(d);
+  return d;
+}
+
+const sport = draftWith((d) => {
+  d.platforms.facebook.enabled = true;
+  d.platforms.youtube.enabled = true;
+  d.platforms.whatsapp.enabled = true;
+  d.meta.pages = [{ name: 'ChoufSport', instagram: true }, { name: 'Chouf TV', facebook: true, instagram: false }];
+  d.youtube.channel = 'ChoufSport';
+  d.whatsapp.channels = ['ChoufSport'];
+  d.platforms.x.customText = 'kept';
+});
+
+test('profiles: saving keeps only the choices of platforms that are on', () => {
+  const p = profileFromDraft('Sara', draftWith((d) => {
+    d.platforms.x.enabled = true;
+    d.youtube.channel = 'Hidden';
+    d.whatsapp.channels = ['Hidden'];
+    d.meta.pages = [{ name: 'Hidden', instagram: true }];
+  }));
+  assert.deepEqual(p, { name: 'Sara', platforms: ['x'], metaPages: [], youtubeChannel: '', whatsappChannels: [] });
+});
+
+test('profiles: applying one restores its choices on another post, and nothing else', () => {
+  const saved = profileFromDraft('Sara · Sport', sport);
+  const other = draftWith((d) => {
+    d.sharedText = 'my text';
+    d.platforms.x.enabled = true;
+    d.youtube.title = 'my title';
+  });
+  const applied = applyProfile(other, saved);
+  assert.equal(applied.sharedText, 'my text');
+  assert.equal(applied.youtube.title, 'my title');
+  assert.equal(applied.platforms.x.enabled, false, 'X is off in the profile');
+  assert.deepEqual(profileFromDraft('Sara · Sport', applied), saved);
+  // YouTube turned on without a video becomes a YouTube post, as with its switch.
+  assert.equal(applied.youtube.postType, 'post');
+  assert.equal(matchingProfile(applied, [profileFromDraft('X only', other), saved])?.name, 'Sara · Sport');
+});
+
+test('profiles: matching ignores order, prefers the last one used, and stops when a choice changes', () => {
+  const saved = profileFromDraft('Sara', sport);
+  const twin = { ...saved, name: 'Hamza', metaPages: [...saved.metaPages].reverse() };
+  assert.equal(matchingProfile(sport, [saved, twin])?.name, 'Sara');
+  assert.equal(matchingProfile(sport, [saved, twin], 'Hamza')?.name, 'Hamza');
+  const changed = { ...sport, whatsapp: { channels: [] } };
+  assert.equal(matchingProfile(changed, [saved, twin]), undefined);
+});
+
+test('profiles: saving a name again replaces that profile; the engine keeps one per name', () => {
+  const a = profileFromDraft('Sara', sport);
+  const b = profileFromDraft('sara', emptyDraft());
+  assert.deepEqual(upsertProfile([a], b), [b]);
+  assert.equal(upsertProfile([a], { ...b, name: 'Hamza' }).length, 2);
+  assert.deepEqual(parseProfiles([a, { ...b, name: ' SARA ' }]).map((p) => p.name), ['Sara']);
+  assert.throws(() => parseProfiles([{ ...a, platforms: ['myspace'] }]));
+  assert.throws(() => parseProfiles([{ ...a, name: '  ' }]));
+});

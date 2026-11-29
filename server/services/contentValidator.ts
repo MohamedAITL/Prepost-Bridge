@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Draft, MetaPage } from '../../shared/types';
+import type { DestinationProfile, Draft, MetaPage } from '../../shared/types';
 
 export const metaPagesSchema = z.array(z.object({ name: z.string().trim().min(1).max(200), instagram: z.boolean() })).max(100);
 
@@ -83,6 +83,21 @@ export function parseYouTubeChannels(input: unknown) {
 export function parseWhatsAppChannels(input: unknown): string[] {
   const list = z.array(z.string().trim().min(1).max(200)).max(50).parse(input);
   return [...new Set(list)];
+}
+
+const profileSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  platforms: z.array(z.enum(['facebook', 'instagram', 'x', 'youtube', 'tiktok', 'wordpress', 'whatsapp'])).max(10),
+  metaPages: z.array(z.object({ name: z.string().trim().min(1).max(200), facebook: z.boolean().optional(), instagram: z.boolean() })).max(100),
+  youtubeChannel: z.string().trim().max(200),
+  whatsappChannels: z.array(z.string().trim().min(1).max(200)).max(50),
+});
+
+/** Saved "Choose where to post" profiles; one name (any case) keeps its first profile. */
+export function parseProfiles(input: unknown): DestinationProfile[] {
+  const list = z.array(profileSchema).max(50).parse(input);
+  const seen = new Set<string>();
+  return list.filter((p) => !seen.has(p.name.toLowerCase()) && seen.add(p.name.toLowerCase()));
 }
 
 export function parseBatch(input: unknown): import('../../shared/types').BatchPost[] {

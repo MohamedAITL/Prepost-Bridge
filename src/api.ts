@@ -1,6 +1,6 @@
 import type { Draft, MediaItem } from './types/content';
 import type { BatchPost } from '../shared/types';
-import type { MetaPage, YouTubeChannel } from '../shared/types';
+import type { DestinationProfile, MetaPage, YouTubeChannel } from '../shared/types';
 import type { BrowserMode, BrowserState, JobSnapshot, ModuleId } from './types/platform';
 
 /**
@@ -140,6 +140,9 @@ export const api = {
   getYouTubeChannels: () => request<{ channels: YouTubeChannel[] }>('GET', '/api/youtube/channels'),
   saveYouTubeChannels: (channels: YouTubeChannel[]) => request<{ channels: YouTubeChannel[] }>('PUT', '/api/youtube/channels', { channels }),
   refreshYouTubeChannels: () => request<{ channels: YouTubeChannel[] }>('POST', '/api/youtube/channels/refresh'),
+
+  getProfiles: () => request<{ profiles: DestinationProfile[] }>('GET', '/api/profiles'),
+  saveProfiles: (profiles: DestinationProfile[]) => request<{ profiles: DestinationProfile[] }>('PUT', '/api/profiles', { profiles }),
 
   /** Posts captured from WhatsApp; each one is handed to a single dashboard. */
   claimIncoming: () => request<{ items: IncomingItem[] }>('POST', '/api/incoming/claim'),

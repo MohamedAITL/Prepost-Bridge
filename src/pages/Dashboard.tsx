@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BroomIcon, PaperPlaneTiltIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
-import { emptyPlatformConfig, type MetaPage, type YouTubeChannel } from '../../shared/types';
+import { emptyPlatformConfig, type DestinationProfile, type MetaPage, type YouTubeChannel } from '../../shared/types';
+import { applyProfile, matchingProfile, profileFromDraft, setPlatformOn, upsertProfile } from '../../shared/profiles';
 import { batchProblems, enabledDestinations, planBatch, planJobs, validateDraft } from '../../shared/validation';
 import { ApiError, IS_HOSTED, api, connectEngine, probeMedia, type EngineInfo } from '../api';
 import { AutomationStatus } from '../components/AutomationStatus';
@@ -17,6 +18,7 @@ import { SettingsMenu } from '../components/SettingsMenu';
 import { WhatsAppChannelPicker } from '../components/WhatsAppChannelPicker';
 import { YouTubeChannelPicker } from '../components/YouTubeChannelPicker';
 import { PostStrip } from '../components/PostStrip';
+import { ProfilePicker } from '../components/ProfilePicker';
 import { useBatch } from '../hooks/useBatch';
 import { ACTIVE_STATUSES, type BrowserState, type JobSnapshot } from '../types/platform';
 
@@ -55,6 +57,9 @@ export function Dashboard() {
   const [metaPages, setMetaPages] = useState<MetaPage[]>([]);
   const [ytChannels, setYtChannels] = useState<YouTubeChannel[]>([]);
   const [waChannels, setWaChannels] = useState<string[]>([]);
+  const [profiles, setProfiles] = useState<DestinationProfile[]>([]);
+  /** The profile last picked or saved here: shown when several profiles hold the same choices. */
+  const [lastProfile, setLastProfile] = useState('');
 
   /** Keep the ticked Pages in sync with the saved list (renamed/removed Pages, unlinked Instagram). */
   const applyMetaPages = useCallback(
@@ -119,6 +124,7 @@ export function Dashboard() {
         api.getMetaPages().then(({ pages }) => applyMetaPages(pages));
         api.getYouTubeChannels().then(({ channels }) => applyYtChannels(channels));
         api.getWhatsAppChannels().then(({ channels }) => applyWaChannels(channels)).catch(() => undefined);
+        api.getProfiles().then(({ profiles }) => setProfiles(profiles)).catch(() => undefined);
       })
       .catch(() => alive && setEngine('down'));
     return () => {
@@ -374,19 +380,29 @@ export function Dashboard() {
             <span className="step-num">2</span>
             <div>
               <h2 id="dest-title" className="card-title">Choose where to post</h2>
-              <p className="step-sub">Turn on each platform for this post.</p>
+              <p className="step-sub">Pick your profile, or turn on each platform for this post.</p>
             </div>
           </header>
+          <ProfilePicker
+            profiles={profiles}
+            current={matchingProfile(draft, profiles, lastProfile)?.name ?? ''}
+            onApply={(profile) => {
+              setLastProfile(profile.name);
+              update((d) => applyProfile(d, profile));
+              // Then drop Pages and channels that are no longer in the saved lists, as on load.
+              applyMetaPages(metaPages);
+              applyYtChannels(ytChannels);
+              applyWaChannels(waChannels);
+            }}
+            onSave={(name) => {
+              setLastProfile(name);
+              run(async () => setProfiles((await api.saveProfiles(upsertProfile(profiles, profileFromDraft(name, draft)))).profiles), `Saved the profile "${name}".`);
+            }}
+            onDelete={(name) => run(async () => setProfiles((await api.saveProfiles(profiles.filter((p) => p.name !== name))).profiles))}
+          />
           <PlatformSelector
             platforms={draft.platforms}
-            onToggle={(d, enabled) =>
-              update((x) => {
-                const next = { ...x, platforms: { ...x.platforms, [d]: { ...x.platforms[d], enabled } } };
-                // Turning YouTube on for a post without any video: default to an image/text post.
-                if (d === 'youtube' && enabled && !x.media.some((m) => m.kind === 'video')) next.youtube = { ...x.youtube, postType: 'post' };
-                return next;
-              })
-            }
+            onToggle={(d, enabled) => update((x) => setPlatformOn(x, d, enabled))}
             metaPagePicker={
               <MetaPagePicker
                 pages={metaPages}

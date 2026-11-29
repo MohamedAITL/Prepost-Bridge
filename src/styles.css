@@ -811,6 +811,25 @@ progress {
 }
 
 /* ---------- destinations ---------- */
+/* Step 2's profile row: [👤 select] [Save as profile] [🗑] */
+.profile-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.profile-bar > .input,
+.profile-select {
+  /* Wide enough that on phones it takes the first line and the buttons share the second. */
+  flex: 1 1 240px;
+  min-width: 0;
+}
 .platform-list {
   list-style: none;
   margin: 0;
