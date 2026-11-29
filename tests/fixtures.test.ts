@@ -118,6 +118,48 @@ test('X 2026-11 composer: a textarea, a plain Post button that only wakes up on 
   await context.close();
 });
 
+test('X video: waits while X uploads and processes it, and never posts while it does', async () => {
+  const context = await browser.newContext();
+  // Like X 2026-11: a preview at once, a hidden <progress> (no role) until the video is ready, and a
+  // Post button that X enables while the upload is still running.
+  const body = `<!doctype html><meta charset="utf-8">
+    <nav><a href="/home">Home</a></nav>
+    <div role="dialog" aria-label="Create post">
+      <textarea aria-label="What's happening?"></textarea>
+      <input type="file" accept="video/mp4" style="display:none">
+      <ul class="previews"></ul>
+      <button type="button" id="post" disabled>Post</button>
+    </div>
+    <script>
+      const ta = document.querySelector('textarea'), post = document.querySelector('#post');
+      ta.addEventListener('keydown', () => setTimeout(() => { post.disabled = !ta.value.trim(); }, 0));
+      document.querySelector('input').addEventListener('change', (e) => {
+        const li = document.createElement('li');
+        li.innerHTML = '<video src="blob:x" aria-label="Preview" style="display:block;width:200px;height:100px"></video><progress class="sr-only" aria-label="clip.mp4 : Téléchargement en cours"></progress>';
+        document.querySelector('.previews').append(li);
+        setTimeout(() => li.querySelector('progress').setAttribute('aria-label', 'clip.mp4 : Traitement du média'), 600);
+        setTimeout(() => { li.querySelector('progress').remove(); window.readyAt = Date.now(); }, 1500);
+      });
+      post.addEventListener('click', () => { window.postedAt = Date.now(); });
+    </script>`;
+  await context.route('https://x.com/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+  const page = await context.newPage();
+  const media = [{ item: { id: '1', name: 'clip.mp4', mime: 'video/mp4', size: 100, kind: 'video' as const, source: 'upload' as const }, path: path.join(tmp, 'clip.mp4') }];
+  const content = { targets: ['x' as const], text: 'Video post', media };
+  const at = (k: string) => page.evaluate((key) => (window as unknown as Record<string, number | undefined>)[key], k);
+
+  const { ctx, checks } = testContext(page, content, true);
+  await xModule.prepare(ctx);
+  assert.deepEqual(checks.filter((c) => c.state !== 'pass'), [], JSON.stringify(checks));
+  assert.ok(await at('readyAt'), 'prepare returned only after X finished processing');
+
+  // A progress element back on the preview (still processing): publishing must refuse, untouched.
+  await page.evaluate(() => document.querySelector('li')!.insertAdjacentHTML('beforeend', '<progress aria-label="clip.mp4 : Traitement du média"></progress>'));
+  await assert.rejects(xModule.publish(ctx), /still processing the media/);
+  assert.equal(await at('postedAt'), undefined);
+  await context.close();
+});
+
 test('auto-publish: refused when off; when on, X presses Post and confirms it left the composer', async () => {
   const context = await browser.newContext();
   // Pressing Post on the mock sends you Home, like X does.

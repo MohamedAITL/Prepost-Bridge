@@ -22,7 +22,12 @@ export const X = {
    * dialog; the account picture is a normal web image, so it never counts.
    */
   attachmentMedia: '[role="dialog"] img[src^="blob:"], [role="dialog"] video, [data-testid="attachments"] img, [data-testid="attachments"] video',
-  uploadProgress: ['[role="dialog"] [role="progressbar"]', '[data-testid="attachments"] [role="progressbar"]'],
+  /**
+   * Seen 2026-11: each preview carries a hidden native <progress> (no role attribute) labelled
+   * "<file> : Téléchargement en cours" while uploading, then "<file> : Traitement du média" while X
+   * processes it. It's removed when the media is ready.
+   */
+  uploadProgress: '[role="dialog"] progress, [data-testid="attachments"] [role="progressbar"]',
   /** Each preview carries a hidden "Retry for <file>" button that shows when its upload failed. */
   retryUpload: /^(retry|réessayer|إعادة المحاولة)/i,
   mediaErrors: [/could(n't| not) be uploaded/i, /some of your media failed/i, /n'a pas pu être (téléchargé|importé)/i, /تعذر تحميل/],

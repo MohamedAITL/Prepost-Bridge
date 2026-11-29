@@ -87,6 +87,8 @@ interface Job {
   publish: boolean;
   /** showTab() was asked for and hideTab() hasn't been called yet (the tab may still be waiting its turn). */
   wantsForeground: boolean;
+  /** A final Post/Publish/Share button was pressed: a failure after this may still have gone live. */
+  pressedPublish?: boolean;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -365,6 +367,7 @@ class AutomationManager extends EventEmitter {
       publishClick: (locator, purpose) => {
         throwIfCancelled();
         this.jobLog(job, `Pressing "${purpose}" (auto-publish is on)`, 'warn');
+        job.pressedPublish = true;
         return publishClick(locator, purpose, job.publish);
       },
     };
@@ -512,7 +515,7 @@ class AutomationManager extends EventEmitter {
       }
       await this.saveDiagnostics(job);
       if (err instanceof SafetyError) message = `Safety stop: ${err.message}`;
-      if (step === 'Publish') message = `${message} The post may already be live: check the platform before publishing again.`;
+      if (step === 'Publish') message = job.pressedPublish ? `${message} The post may already be live: check the platform before publishing again.` : `${message} Nothing was published.`;
       if (/setFileInputFiles|Not allowed to read local|file access/i.test(err.message)) {
         message = 'The browser refused to hand the file to the page. Open the extensions page (chrome://extensions or edge://extensions), open Prepost Bridge → Details, turn on "Allow access to file URLs", then press Retry.';
       }

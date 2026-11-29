@@ -37,6 +37,8 @@ export const xModule: PlatformModule = {
 
     if (content.media.length) {
       ctx.setStatus('uploading', `Uploading ${content.media.length} file(s)…`, 50);
+      // Chrome slows hidden tabs so much that a video never finishes (or even shows) in one.
+      if (content.media.some((m) => m.item.kind === 'video')) await ctx.showTab('the video uploads');
       const input = await ctx.step('Locate media input', () => requireAttached(page, X.fileInput, 15_000, 'media upload input'));
       await ctx.step('Attach media files', () => setFiles(input, content.media.map((m) => m.path)));
 
@@ -50,8 +52,10 @@ export const xModule: PlatformModule = {
           const retry = page.getByRole('button', { name: X.retryUpload }).filter({ visible: true });
           if (await retry.count()) throw new Error(`X couldn't upload the media (${await retry.first().getAttribute('aria-label')}). Check the file and press Retry.`);
           const shown = await page.locator(X.attachmentMedia).count();
-          const busy = await findVisible(page, X.uploadProgress, 0);
-          ctx.setStatus('uploading', `Media attached: ${Math.min(shown, expected)}/${expected}${busy ? ' (processing…)' : ''}`, 60);
+          const progress = page.locator(X.uploadProgress);
+          const busy = (await progress.count()) > 0;
+          const stage = busy ? ((await progress.first().getAttribute('aria-label').catch(() => null)) ?? 'uploading…') : '';
+          ctx.setStatus('uploading', `Media attached: ${Math.min(shown, expected)}/${expected}${busy ? ` (${stage})` : ''}`, 60);
           return shown >= expected && !busy;
         }, timeout, 1000),
       );
@@ -59,6 +63,7 @@ export const xModule: PlatformModule = {
       if (err) throw new Error(`X rejected the media: ${err}`);
       const shown = await page.locator(X.attachmentMedia).count();
       ctx.check(`Media attached (${expected})`, done ? 'pass' : shown > 0 ? 'unverified' : 'fail', done ? undefined : `Composer shows ${shown} preview(s); upload may still be processing.`);
+      await ctx.hideTab();
     }
 
     ctx.setStatus('verifying', 'Verifying the composer…', 90);
@@ -77,7 +82,13 @@ export const xModule: PlatformModule = {
   },
 
   async publish(ctx) {
-    const { page } = ctx;
+    const { page, content } = ctx;
+    // Last guard: X enables Post while a video is still uploading, and would then post the text alone.
+    if (content.media.length) {
+      const shown = await page.locator(X.attachmentMedia).count();
+      const busy = (await page.locator(X.uploadProgress).count()) > 0;
+      if (busy || shown < content.media.length) throw new Error(`Not posted: ${busy ? 'X is still processing the media' : 'the media is no longer in the composer'} (${shown}/${content.media.length} attached).`);
+    }
     const inDialog = page.url().includes('/compose/');
     const box = await findVisible(page, X.textbox, 5000);
     await ctx.publishClick(await postButton(page), 'Post');
