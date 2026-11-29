@@ -52,8 +52,13 @@ export function matchingProfile(draft: Draft, profiles: DestinationProfile[], pr
   return matches.find((p) => p.name === prefer) ?? matches[0];
 }
 
-/** Save under this name: replaces a profile of the same name (any case) in place, else adds it. */
-export function upsertProfile(profiles: DestinationProfile[], profile: DestinationProfile): DestinationProfile[] {
-  const i = profiles.findIndex((p) => p.name.toLowerCase() === profile.name.toLowerCase());
-  return i < 0 ? [...profiles, profile] : profiles.map((p, j) => (j === i ? profile : p));
+/** Add a profile, or save over the one named `replacing` (in place, e.g. renamed). */
+export function putProfile(profiles: DestinationProfile[], profile: DestinationProfile, replacing?: string): DestinationProfile[] {
+  return replacing === undefined ? [...profiles, profile] : profiles.map((p) => (p.name === replacing ? profile : p));
+}
+
+/** Another profile than `except` already has this name (any case). */
+export function nameTaken(profiles: DestinationProfile[], name: string, except = ''): boolean {
+  const wanted = name.trim().toLowerCase();
+  return profiles.some((p) => p.name !== except && p.name.toLowerCase() === wanted);
 }

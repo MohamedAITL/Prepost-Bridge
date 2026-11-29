@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BroomIcon, PaperPlaneTiltIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react';
 import { emptyPlatformConfig, type DestinationProfile, type MetaPage, type YouTubeChannel } from '../../shared/types';
-import { applyProfile, matchingProfile, profileFromDraft, setPlatformOn, upsertProfile } from '../../shared/profiles';
+import { applyProfile, matchingProfile, profileFromDraft, setPlatformOn } from '../../shared/profiles';
 import { batchProblems, enabledDestinations, planBatch, planJobs, validateDraft } from '../../shared/validation';
 import { ApiError, IS_HOSTED, api, connectEngine, probeMedia, type EngineInfo } from '../api';
 import { AutomationStatus } from '../components/AutomationStatus';
@@ -58,7 +58,7 @@ export function Dashboard() {
   const [ytChannels, setYtChannels] = useState<YouTubeChannel[]>([]);
   const [waChannels, setWaChannels] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<DestinationProfile[]>([]);
-  /** The profile last picked or saved here: shown when several profiles hold the same choices. */
+  /** The profile last picked or saved here: Modify acts on it, even after its choices are changed. */
   const [lastProfile, setLastProfile] = useState('');
 
   /** Keep the ticked Pages in sync with the saved list (renamed/removed Pages, unlinked Instagram). */
@@ -385,7 +385,8 @@ export function Dashboard() {
           </header>
           <ProfilePicker
             profiles={profiles}
-            current={matchingProfile(draft, profiles, lastProfile)?.name ?? ''}
+            active={(matchingProfile(draft, profiles, lastProfile) ?? profiles.find((p) => p.name === lastProfile))?.name ?? ''}
+            changed={!matchingProfile(draft, profiles, lastProfile) && profiles.some((p) => p.name === lastProfile)}
             onApply={(profile) => {
               setLastProfile(profile.name);
               update((d) => applyProfile(d, profile));
@@ -394,11 +395,11 @@ export function Dashboard() {
               applyYtChannels(ytChannels);
               applyWaChannels(waChannels);
             }}
-            onSave={(name) => {
+            onSave={(name, replacing) => {
               setLastProfile(name);
-              run(async () => setProfiles((await api.saveProfiles(upsertProfile(profiles, profileFromDraft(name, draft)))).profiles), `Saved the profile "${name}".`);
+              run(async () => setProfiles((await api.saveProfile(profileFromDraft(name, draft), replacing)).profiles), replacing ? `Saved the changes to "${name}".` : `Added the profile "${name}".`);
             }}
-            onDelete={(name) => run(async () => setProfiles((await api.saveProfiles(profiles.filter((p) => p.name !== name))).profiles))}
+            onDelete={(name) => run(async () => setProfiles((await api.deleteProfile(name)).profiles))}
           />
           <PlatformSelector
             platforms={draft.platforms}

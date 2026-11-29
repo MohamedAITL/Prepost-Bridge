@@ -811,7 +811,7 @@ progress {
 }
 
 /* ---------- destinations ---------- */
-/* Step 2's profile row: [👤 select] [Save as profile] [🗑] */
+/* Step 2's profile bar: the list on top, then [+ Add profile] [✎ Modify] [🗑] */
 .profile-bar {
   display: flex;
   align-items: center;
@@ -826,9 +826,17 @@ progress {
 }
 .profile-bar > .input,
 .profile-select {
-  /* Wide enough that on phones it takes the first line and the buttons share the second. */
-  flex: 1 1 240px;
+  flex: 1 1 100%;
   min-width: 0;
+}
+.profile-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.profile-hint.is-error {
+  color: var(--danger);
 }
 .platform-list {
   list-style: none;

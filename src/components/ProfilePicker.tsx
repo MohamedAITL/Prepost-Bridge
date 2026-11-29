@@ -1,32 +1,40 @@
 import { useState } from 'react';
-import { FloppyDiskIcon, TrashIcon, UserCircleIcon } from '@phosphor-icons/react';
+import { PencilSimpleIcon, PlusIcon, TrashIcon, UserCircleIcon } from '@phosphor-icons/react';
 import type { DestinationProfile } from '../../shared/types';
+import { nameTaken } from '../../shared/profiles';
 
 interface Props {
   profiles: DestinationProfile[];
-  /** The saved profile matching this post's choices ('' = none does). */
-  current: string;
+  /** The profile in use: the one matching this post's choices, else the one last picked ('' = none). */
+  active: string;
+  /** The choices were changed since `active` was picked: Modify saves them into it. */
+  changed: boolean;
   onApply: (profile: DestinationProfile) => void;
-  onSave: (name: string) => void;
+  /** Save this post's choices as a new profile, or over `replacing` (which may be renamed). */
+  onSave: (name: string, replacing?: string) => void;
   onDelete: (name: string) => void;
 }
 
-/** Named, saved "Choose where to post" selections: pick yours, or save the current choices. */
-export function ProfilePicker({ profiles, current, onApply, onSave, onDelete }: Props) {
-  const [naming, setNaming] = useState(false);
+/** Named, saved "Choose where to post" selections: pick yours, add one, or modify yours. */
+export function ProfilePicker({ profiles, active, changed, onApply, onSave, onDelete }: Props) {
+  const [mode, setMode] = useState<'add' | 'modify' | null>(null);
   const [name, setName] = useState('');
   const trimmed = name.trim();
-  const replaces = profiles.some((p) => p.name.toLowerCase() === trimmed.toLowerCase());
+  const taken = nameTaken(profiles, trimmed, mode === 'modify' ? active : '');
+  const open = (next: 'add' | 'modify') => {
+    setName(next === 'modify' ? active : '');
+    setMode(next);
+  };
 
-  if (naming) {
+  if (mode) {
     return (
       <form
         className="profile-bar"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!trimmed) return;
-          onSave(trimmed);
-          setNaming(false);
+          if (!trimmed || taken) return;
+          onSave(trimmed, mode === 'modify' ? active : undefined);
+          setMode(null);
         }}
       >
         <input
@@ -35,15 +43,19 @@ export function ProfilePicker({ profiles, current, onApply, onSave, onDelete }: 
           maxLength={60}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+          onKeyDown={(e) => e.key === 'Escape' && setMode(null)}
           placeholder="Profile name, e.g. Sara · Sport"
           aria-label="Profile name"
+          aria-describedby="profile-hint"
         />
+        <p id="profile-hint" className={`profile-hint${taken ? ' is-error' : ''}`}>
+          {taken ? 'Another profile already has this name.' : mode === 'add' ? 'Saves the choices below as a new profile.' : `Saves the choices below into "${active}". You can also rename it.`}
+        </p>
         <div className="profile-actions">
-          <button type="submit" className="btn primary small" disabled={!trimmed}>
-            {replaces ? 'Replace' : 'Save'}
+          <button type="submit" className="btn primary small" disabled={!trimmed || taken}>
+            {mode === 'add' ? 'Add profile' : 'Save changes'}
           </button>
-          <button type="button" className="btn small ghost" onClick={() => setNaming(false)}>
+          <button type="button" className="btn small ghost" onClick={() => setMode(null)}>
             Cancel
           </button>
         </div>
@@ -57,15 +69,16 @@ export function ProfilePicker({ profiles, current, onApply, onSave, onDelete }: 
         <UserCircleIcon size={18} aria-hidden />
         <select
           className="input"
-          value={current}
+          value={changed ? '' : active}
           aria-label="Profile"
           onChange={(e) => {
             const profile = profiles.find((p) => p.name === e.target.value);
             if (profile) onApply(profile);
           }}
         >
+          {/* Picking the changed profile again puts its saved choices back. */}
           <option value="" disabled={!!profiles.length}>
-            {profiles.length ? 'Choose a profile…' : 'No saved profiles yet'}
+            {changed ? `${active} (changed)` : profiles.length ? 'Choose a profile…' : 'No saved profiles yet'}
           </option>
           {profiles.map((p) => (
             <option key={p.name} value={p.name}>
@@ -75,18 +88,16 @@ export function ProfilePicker({ profiles, current, onApply, onSave, onDelete }: 
         </select>
       </label>
       <div className="profile-actions">
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => {
-            setName(current);
-            setNaming(true);
-          }}
-        >
-          <FloppyDiskIcon size={14} aria-hidden /> Save as profile
+        <button type="button" className="btn small" onClick={() => open('add')}>
+          <PlusIcon size={14} aria-hidden /> Add profile
         </button>
-        {current && (
-          <button type="button" className="btn icon ghost" aria-label={`Delete the profile "${current}"`} title="Delete this profile" onClick={() => window.confirm(`Delete the profile "${current}"?`) && onDelete(current)}>
+        {active && (
+          <button type="button" className={`btn small${changed ? ' primary' : ''}`} onClick={() => open('modify')} title={changed ? 'Save the new choices into this profile' : 'Rename this profile'}>
+            <PencilSimpleIcon size={14} aria-hidden /> Modify
+          </button>
+        )}
+        {active && (
+          <button type="button" className="btn icon ghost" aria-label={`Delete the profile "${active}"`} title="Delete this profile" onClick={() => window.confirm(`Delete the profile "${active}"?`) && onDelete(active)}>
             <TrashIcon size={15} />
           </button>
         )}

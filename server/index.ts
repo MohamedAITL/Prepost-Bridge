@@ -14,6 +14,7 @@ import { config } from './config';
 import { automationManager, BatchFailure, ValidationFailure } from './services/automationManager';
 import { parseBatch, parseDraft, parseMetaPages, parseProfiles, parseWhatsAppChannels, parseYouTubeChannels } from './services/contentValidator';
 import { readSettings, writeSettings } from './utils/settings';
+import { nameTaken, putProfile } from '../shared/profiles';
 import { incoming } from './services/incoming';
 import { MediaError, mediaStore } from './services/mediaStore';
 import { logger } from './utils/logger';
@@ -245,9 +246,22 @@ app.post(
 );
 
 // ---------- "Choose where to post" profiles (one list per engine, i.e. per computer user) ----------
-app.get('/api/profiles', (_req, res) => res.json({ profiles: (readSettings().profiles as unknown[]) ?? [] }));
-app.put('/api/profiles', (req, res) => {
-  const profiles = parseProfiles(req.body?.profiles);
+// Each change is applied to the saved list here, so two dashboards can't overwrite each other's.
+const savedProfiles = () => parseProfiles(readSettings().profiles ?? []);
+app.get('/api/profiles', (_req, res) => res.json({ profiles: savedProfiles() }));
+/** Add a profile, or save over `replacing` (which it may rename). */
+app.post('/api/profiles', (req, res) => {
+  const [profile] = parseProfiles([req.body?.profile]);
+  const replacing = typeof req.body?.replacing === 'string' ? req.body.replacing : undefined;
+  const profiles = savedProfiles();
+  if (replacing !== undefined && !profiles.some((p) => p.name === replacing)) return res.status(404).json({ error: `The profile "${replacing}" no longer exists: add it again.` });
+  if (nameTaken(profiles, profile.name, replacing)) return res.status(409).json({ error: `A profile named "${profile.name}" already exists.` });
+  const next = putProfile(profiles, profile, replacing);
+  writeSettings({ profiles: next });
+  res.json({ profiles: next });
+});
+app.delete('/api/profiles/:name', (req, res) => {
+  const profiles = savedProfiles().filter((p) => p.name !== req.params.name);
   writeSettings({ profiles });
   res.json({ profiles });
 });

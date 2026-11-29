@@ -142,7 +142,9 @@ export const api = {
   refreshYouTubeChannels: () => request<{ channels: YouTubeChannel[] }>('POST', '/api/youtube/channels/refresh'),
 
   getProfiles: () => request<{ profiles: DestinationProfile[] }>('GET', '/api/profiles'),
-  saveProfiles: (profiles: DestinationProfile[]) => request<{ profiles: DestinationProfile[] }>('PUT', '/api/profiles', { profiles }),
+  /** Add a profile, or save over `replacing` (which it may rename). Returns the whole saved list. */
+  saveProfile: (profile: DestinationProfile, replacing?: string) => request<{ profiles: DestinationProfile[] }>('POST', '/api/profiles', { profile, replacing }),
+  deleteProfile: (name: string) => request<{ profiles: DestinationProfile[] }>('DELETE', `/api/profiles/${encodeURIComponent(name)}`),
 
   /** Posts captured from WhatsApp; each one is handed to a single dashboard. */
   claimIncoming: () => request<{ items: IncomingItem[] }>('POST', '/api/incoming/claim'),

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft, type Draft } from '../shared/types';
-import { applyProfile, matchingProfile, profileFromDraft, upsertProfile } from '../shared/profiles';
+import { applyProfile, matchingProfile, nameTaken, profileFromDraft, putProfile } from '../shared/profiles';
 import { parseProfiles } from '../server/services/contentValidator';
 
 function draftWith(edit: (d: Draft) => void): Draft {
@@ -56,11 +56,18 @@ test('profiles: matching ignores order, prefers the last one used, and stops whe
   assert.equal(matchingProfile(changed, [saved, twin]), undefined);
 });
 
-test('profiles: saving a name again replaces that profile; the engine keeps one per name', () => {
+test('profiles: add, modify (in place, renamed), names unique in any case; the engine keeps one per name', () => {
   const a = profileFromDraft('Sara', sport);
+  const h = profileFromDraft('Hamza', emptyDraft());
+  const both = putProfile([a], h);
+  assert.deepEqual(both.map((p) => p.name), ['Sara', 'Hamza']);
+  const modified = putProfile(both, profileFromDraft('Sara · Sport', emptyDraft()), 'Sara');
+  assert.deepEqual(modified.map((p) => p.name), ['Sara · Sport', 'Hamza']);
+  assert.deepEqual(modified[0].platforms, []);
+  assert.equal(nameTaken(both, ' sara '), true);
+  assert.equal(nameTaken(both, 'SARA', 'Sara'), false, 'keeping its own name while modifying');
+  assert.equal(nameTaken(both, 'hamza', 'Sara'), true);
   const b = profileFromDraft('sara', emptyDraft());
-  assert.deepEqual(upsertProfile([a], b), [b]);
-  assert.equal(upsertProfile([a], { ...b, name: 'Hamza' }).length, 2);
   assert.deepEqual(parseProfiles([a, { ...b, name: ' SARA ' }]).map((p) => p.name), ['Sara']);
   assert.throws(() => parseProfiles([{ ...a, platforms: ['myspace'] }]));
   assert.throws(() => parseProfiles([{ ...a, name: '  ' }]));
