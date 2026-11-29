@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft, type Draft } from '../shared/types';
-import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, nameTaken, profileFromDraft, putProfile } from '../shared/profiles';
+import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, nameTaken, profileFromDraft, putProfile, setPlatformOn } from '../shared/profiles';
+import { followYouTubeMedia, youtubeTypeFor } from '../shared/validation';
 import { parseProfiles } from '../server/services/contentValidator';
 
 function draftWith(edit: (d: Draft) => void): Draft {
@@ -83,4 +84,23 @@ test('profiles: add, modify (in place, renamed), names unique in any case; the e
   assert.deepEqual(parseProfiles([a, { ...b, name: ' SARA ' }]).map((p) => p.name), ['Sara']);
   assert.throws(() => parseProfiles([{ ...a, platforms: ['myspace'] }]));
   assert.throws(() => parseProfiles([{ ...a, name: '  ' }]));
+});
+
+test('YouTube: its type follows the media YouTube gets; a type picked by hand stays until that changes', () => {
+  const video = { id: 'v', name: 'reel.mp4', mime: 'video/mp4', size: 1, kind: 'video' as const, source: 'upload' as const };
+  const image = { id: 'i', name: 'a.png', mime: 'image/png', size: 1, kind: 'image' as const, source: 'upload' as const };
+  // Turned on (by hand or by a profile) before the video is added: a channel post; the video makes it a video.
+  let d = setPlatformOn(emptyDraft(), 'youtube', true);
+  assert.equal(d.youtube.postType, 'post');
+  d = followYouTubeMedia(d, { ...d, media: [video] });
+  assert.equal(d.youtube.postType, 'video');
+  // Turned on with the video already there: a video, even when the last post was a channel post.
+  assert.equal(setPlatformOn(draftWith((x) => { x.media = [video]; x.youtube.postType = 'post'; }), 'youtube', true).youtube.postType, 'video');
+  // A channel post picked by hand stays while YouTube's media keeps its video...
+  const picked = { ...d, youtube: { ...d.youtube, postType: 'post' as const } };
+  assert.equal(followYouTubeMedia(picked, { ...picked, media: [video, image] }).youtube.postType, 'post');
+  // ...and the last video going makes it a channel post.
+  assert.equal(followYouTubeMedia(d, { ...d, media: [image] }).youtube.postType, 'post');
+  // YouTube-only images instead of the shared video: YouTube gets no video.
+  assert.equal(youtubeTypeFor(draftWith((x) => { x.media = [video, { ...image, youtubeOnly: true }]; })), 'post');
 });

@@ -1,9 +1,10 @@
 import { DESTINATIONS, type DestinationId, type DestinationProfile, type Draft, type MetaPage } from './types';
+import { youtubeTypeFor } from './validation';
 
-/** Turn a platform on or off. YouTube turned on for a post without a video becomes a YouTube post. */
+/** Turn a platform on or off. YouTube turned on takes the type its media calls for (video or channel post). */
 export function setPlatformOn(draft: Draft, d: DestinationId, enabled: boolean): Draft {
   const next = { ...draft, platforms: { ...draft.platforms, [d]: { ...draft.platforms[d], enabled } } };
-  if (d === 'youtube' && enabled && !draft.media.some((m) => m.kind === 'video')) next.youtube = { ...draft.youtube, postType: 'post' };
+  if (d === 'youtube' && enabled) next.youtube = { ...draft.youtube, postType: youtubeTypeFor(draft) };
   return next;
 }
 

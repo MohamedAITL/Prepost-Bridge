@@ -137,6 +137,21 @@ export function selectedMedia(draft: Draft, d: DestinationId): MediaItem[] {
   return items;
 }
 
+/** The YouTube type a post's media calls for: a video when YouTube gets one, else a channel post. */
+export function youtubeTypeFor(draft: Draft): Draft['youtube']['postType'] {
+  return selectedMedia(draft, 'youtube').some((m) => m.kind === 'video') ? 'video' : 'post';
+}
+
+/**
+ * YouTube's type follows its media: when the media YouTube gets gains a video it becomes a video,
+ * when it loses its last one a channel post. A type you pick by hand in between is kept.
+ */
+export function followYouTubeMedia(before: Draft, after: Draft): Draft {
+  const type = youtubeTypeFor(after);
+  if (type === youtubeTypeFor(before) || after.youtube.postType === type) return after;
+  return { ...after, youtube: { ...after.youtube, postType: type } };
+}
+
 function checkMediaAgainstRule(items: MediaItem[], rule: MediaRule | null, kindLabel: string, d: DestinationId, issues: Issue[]) {
   if (items.length === 0) return;
   const label = DESTINATION_LABELS[d];

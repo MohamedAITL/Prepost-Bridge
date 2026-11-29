@@ -324,7 +324,13 @@ export function PlatformConfigCard({ destination: d, draft, onChange, onDraftCha
       <PlatformPreview
         content={content}
         account={d === 'facebook' && draft.meta.pages.length ? draft.meta.pages.map((p) => p.name).join(', ') : d === 'youtube' && draft.youtube.channel ? draft.youtube.channel : undefined}
-        fix={ytVideo && onlyImages ? { label: 'Switch to a channel post', onClick: () => setYt({ postType: 'post' }) } : undefined}
+        fix={
+          ytVideo && onlyImages
+            ? { label: 'Switch to a channel post', onClick: () => setYt({ postType: 'post' }) }
+            : ytPost && content.media.some((m) => m.kind === 'video')
+              ? { label: 'Switch to a video', onClick: () => setYt({ postType: 'video' }) }
+              : undefined
+        }
       />
     </div>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { emptyDraft, emptyPlatformConfig, type BatchPost, type DestinationId, type Draft, type PlatformConfig } from '../../shared/types';
+import { followYouTubeMedia, youtubeTypeFor } from '../../shared/validation';
 
 // Posts (text and per-platform settings) live in sessionStorage: they survive a reload but
 // disappear when the tab is closed. Only non-sensitive defaults go to localStorage.
@@ -119,7 +120,7 @@ export function useBatch() {
   /** Change the active post's draft. Same signature the components already use. */
   const update = useCallback(
     (fn: (d: Draft) => Draft) => {
-      setPosts((prev) => prev.map((p) => (p.id === activeId ? { ...p, draft: fn(p.draft) } : p)));
+      setPosts((prev) => prev.map((p) => (p.id === activeId ? { ...p, draft: followYouTubeMedia(p.draft, fn(p.draft)) } : p)));
     },
     [activeId],
   );
@@ -133,12 +134,17 @@ export function useBatch() {
 
   /** Change any posts: return the post unchanged to leave it alone. */
   const mapPosts = useCallback((fn: (p: BatchPost) => BatchPost) => {
-    setPosts((prev) => prev.map(fn));
+    setPosts((prev) =>
+      prev.map((p) => {
+        const next = fn(p);
+        return next === p ? p : { ...next, draft: followYouTubeMedia(p.draft, next.draft) };
+      }),
+    );
   }, []);
 
   /** Apply a change to every post (used when the engine's media list reloads). */
   const updateAll = useCallback((fn: (d: Draft) => Draft) => {
-    setPosts((prev) => prev.map((p) => ({ ...p, draft: fn(p.draft) })));
+    setPosts((prev) => prev.map((p) => ({ ...p, draft: followYouTubeMedia(p.draft, fn(p.draft)) })));
   }, []);
 
   const nextTitle = useCallback((list: BatchPost[]): string => {
@@ -173,6 +179,7 @@ export function useBatch() {
           draft.media = [item.media];
           draft.platforms = Object.fromEntries(Object.entries(template.platforms).map(([k, v]) => [k, emptyPlatformConfigFrom(v)])) as Draft['platforms'];
           draft.youtube = { ...template.youtube, title: '', thumbnailId: null, adSuitabilityNone: false };
+          draft.youtube.postType = youtubeTypeFor(draft); // this post's own media decides, not Post 1's
           draft.meta = structuredClone(template.meta);
           draft.wordpress = { ...structuredClone(template.wordpress), title: '', tags: '' };
           draft.whatsapp = structuredClone(template.whatsapp);
