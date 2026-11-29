@@ -123,7 +123,7 @@ The app never asks for, sees or stores your passwords. If a job finds you signed
 2. **Destinations**: tick Facebook, Instagram, X, YouTube Studio and/or TikTok Studio.
 3. **Customize & preview**: per destination, use the main text or a custom one, choose which media to include, and toggle the link. YouTube has its own title, thumbnail, audience and visibility fields. Each preview shows the final text, the media, and any warnings or blocking errors.
 4. Click **Prepare Selected Platforms**. Each destination gets its own tab and its own status card, and a failure on one doesn't stop the others.
-5. When a card says **Ready for manual review**, click **Review prepared post**, check everything, and publish it yourself.
+5. When a card says **Ready to review**, click **Review post**, check everything, and publish it yourself. With **Auto-publish** on, Prepost presses the platform's own Publish button once every check passes; the card then says **Published** and the tab closes (WhatsApp keeps its tab).
 
 Card actions: **Continue** (after you handle something in the browser), **Retry**, **Cancel**, **Review prepared post**, **Remove**, and **Log** for the step-by-step log.
 
@@ -163,7 +163,7 @@ The cover image is never posted as a photo. Business Suite has no custom thumbna
 - Platform modules never call `click()`, `press()` or `submit()` directly. Every click goes through `safeClick()` in `server/automation/safeActions.ts`, which inspects the element first. It refuses anything labelled Post / Publish / Share / Send / Schedule / Save / Done (English, French and Arabic), any known final-submission selector, and any form submit button. A refusal fails that job with a "Safety stop" message.
 - Text is inserted with paste events or text insertion. Line breaks use Shift+Enter. No submit shortcut is ever pressed.
 - A test (`tests/safety.test.ts`) checks the guard against sample buttons and scans the platform modules for direct `click`, `press` and `keyboard` calls.
-- The UI has no "Published" state. The successful end state is **Ready for manual review**.
+- Publishing happens only with the **Auto-publish** switch on, through `publishClick()`, which refuses when it's off. Without it, the successful end state is **Ready to review**.
 
 ## Data and security
 

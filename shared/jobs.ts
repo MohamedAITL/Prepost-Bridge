@@ -25,7 +25,7 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   filling: 'Filling fields',
   verifying: 'Verifying content',
   publishing: 'Publishing',
-  ready: 'Ready for manual review',
+  ready: 'Ready to review',
   published: 'Published',
   needs_attention: 'Needs attention',
   failed: 'Failed',

@@ -21,6 +21,8 @@
   --warn-soft: #f8efd9;
   --ok: #24764a;
   --ok-soft: #e1f1e7;
+  --info: #2d5fa8;
+  --info-soft: #e4ecf7;
   --shadow: 0 1px 2px rgb(60 50 30 / 0.06), 0 6px 20px -8px rgb(60 50 30 / 0.12);
   --shadow-lift: 0 2px 4px rgb(60 50 30 / 0.08), 0 16px 32px -12px rgb(60 50 30 / 0.22);
   --r-lg: 16px;
@@ -53,6 +55,8 @@
   --warn-soft: #362c19;
   --ok: #6cc893;
   --ok-soft: #1b2f23;
+  --info: #86aef0;
+  --info-soft: #1c2536;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 36px -12px rgb(0 0 0 / 0.6);
   color-scheme: dark;
@@ -77,6 +81,8 @@
     --warn-soft: #362c19;
     --ok: #6cc893;
     --ok-soft: #1b2f23;
+    --info: #86aef0;
+    --info-soft: #1c2536;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
     --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.35), 0 18px 36px -12px rgb(0 0 0 / 0.6);
     color-scheme: dark;
@@ -1169,22 +1175,48 @@ progress {
   gap: 10px;
 }
 .job {
+  /* The coloured edge carries the status, so a column of posts reads at a glance. */
   border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--tone-line, var(--border-strong));
   border-radius: var(--r-md);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: grid;
-  gap: 10px;
+  gap: 8px;
+}
+.job.tone-ok {
+  --tone-line: var(--ok);
 }
 .job.tone-warn {
-  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  --tone-line: var(--warn);
+  background: color-mix(in srgb, var(--warn-soft) 45%, transparent);
 }
 .job.tone-error {
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  --tone-line: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 45%, transparent);
+}
+.job.tone-busy {
+  --tone-line: var(--info);
 }
 .job-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 32px; /* the × column is kept so Details lines up */
+  align-items: center;
+  gap: 8px 12px;
+}
+@media (max-width: 640px) {
+  /* Phones: buttons on their own line, the remove × stays top-right. */
+  .job-head {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+  }
+  .job-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .job-dismiss {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: start;
+  }
 }
 .job-logo {
   flex: none;
@@ -1196,12 +1228,17 @@ progress {
   background: var(--surface-2);
 }
 .job-title {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  gap: 2px;
   min-width: 0;
 }
-.job-title strong {
+.job-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.job-name strong {
   font-weight: 600;
 }
 .job-message {
@@ -1232,8 +1269,8 @@ progress {
   background: var(--danger-soft);
 }
 .status.tone-busy {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--info);
+  background: var(--info-soft);
 }
 .status.tone-muted {
   color: var(--muted);
@@ -1241,6 +1278,7 @@ progress {
 }
 .job-progress {
   width: 100%;
+  accent-color: var(--tone-line, var(--accent));
 }
 .awaiting {
   display: grid;
@@ -1646,18 +1684,40 @@ progress {
   align-self: center;
 }
 
-/* ---------- progress grouped by post ---------- */
-.job-groups {
+/* ---------- step 4: summary, then one section per post ---------- */
+.job-board {
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
-.job-group-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  margin: 0 0 8px;
+.job-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.job-summary .status {
+  font-size: 12px;
+  padding: 2px 8px 2px 5px;
+}
+.job-group {
+  display: grid;
+  gap: 8px;
+}
+.job-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
+}
+.job-group-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
 }
 
 /* ---------- numbered step headers ---------- */

@@ -482,7 +482,8 @@ class AutomationManager extends EventEmitter {
         // Auto-publish: only when every check passed.
         ctx.setStatus('publishing', 'Publishing…', 97);
         await ctx.step('Publish', () => mod.publish(ctx));
-        this.update(job, { status: 'published', progress: 100, currentStep: null, message: 'Published. Open the tab to see it on the platform.' });
+        const closed = await this.closeAfterPublish(job, page);
+        this.update(job, { status: 'published', progress: 100, currentStep: null, message: closed ? 'Its tab was closed.' : 'Open its tab to see it.' });
       } else if (job.publish) {
         const why = [...failed, ...unverified].map((c) => c.label).join('; ');
         this.update(job, { status: 'needs_attention', progress: 100, currentStep: null, message: `Not published automatically: ${why} could not be confirmed. Check the post and publish it yourself.` });
@@ -493,7 +494,7 @@ class AutomationManager extends EventEmitter {
           status: 'ready',
           progress: 100,
           currentStep: null,
-          message: unverified.length ? `Ready for manual review. Please double-check: ${unverified.map((c) => c.label).join('; ')}.` : 'Ready for manual review. Check it, then publish it yourself.',
+          message: unverified.length ? `Please double-check: ${unverified.map((c) => c.label).join('; ')}.` : 'Check it in its tab, then publish it yourself.',
         });
       }
       this.jobLog(job, `Finished: ${job.snap.status}`);
@@ -529,6 +530,21 @@ class AutomationManager extends EventEmitter {
         await browserManager.releasePage(job.page).catch(() => undefined);
       }
     }
+  }
+
+  /**
+   * A published post's tab is no longer needed: close it, after a moment for the platform to finish.
+   * WhatsApp is the exception: its tab is your own WhatsApp Web, shared by every WhatsApp job.
+   */
+  private async closeAfterPublish(job: Job, page: Page): Promise<boolean> {
+    if (job.plan.moduleId === 'whatsapp' || page.isClosed()) return false;
+    await new Promise((r) => setTimeout(r, 3000));
+    await this.hideTab(job);
+    job.page = null; // the tab's close handler then knows this was on purpose
+    this.platformTabs.delete(tabKey(job.plan));
+    await page.close().catch(() => undefined);
+    this.update(job, { hasPage: false });
+    return true;
   }
 
   /**
