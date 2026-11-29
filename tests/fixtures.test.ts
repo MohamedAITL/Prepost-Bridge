@@ -506,6 +506,34 @@ test('YouTube publish: a public video takes the second Publish, and only with au
   await page.close();
 });
 
+test('YouTube publish: the new Studio keeps the upload dialog open and says "Vidéo mise en ligne" above it', async () => {
+  const body = `<!doctype html><meta charset="utf-8"><style>ytcp-uploads-dialog, ytcp-uploads-dialog * { display: block; min-height: 10px; }</style>
+    <ytcp-uploads-dialog role="dialog">
+      <ytcp-uploads-review>
+        <tp-yt-paper-radio-button name="PUBLIC" role="radio" aria-checked="true">Public</tp-yt-paper-radio-button>
+      </ytcp-uploads-review>
+      <ytcp-button id="done-button"><button>Publier</button></ytcp-button>
+    </ytcp-uploads-dialog>
+    <script>
+      window.published = 0;
+      document.querySelector('#done-button').addEventListener('click', (e) => {
+        window.published++;
+        e.currentTarget.setAttribute('aria-disabled', 'true'); // Studio greys Publish and leaves the upload dialog in place
+        setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="Votre contenu est toujours en cours de vérification"><h1>Vidéo mise en ligne</h1><button>Fermer</button><button>WhatsApp</button><button>Facebook</button><button>X</button></div>'), 400);
+      });
+    </script>`;
+  const youtube = { postType: 'video' as const, channel: '', title: 'x', thumbnailId: null, adSuitabilityNone: false, audience: 'not_kids' as const, visibility: 'public' as const, advanceToVisibilityStep: true };
+  const page = await browser.newPage();
+  await page.setContent(body);
+  const on = testContext(page, { targets: ['youtube' as const], text: 'x', media: [], youtube }, true);
+  const started = Date.now();
+  await youtubeStudioModule.publish(on.ctx);
+  assert.ok(Date.now() - started < 10_000, 'confirmed in seconds, not after the 90 s limit');
+  assert.equal(await page.evaluate(() => (window as unknown as { published: number }).published), 1);
+  assert.ok(on.checks.some((c) => c.label === 'Video published' && c.state === 'pass'));
+  await page.close();
+});
+
 test('YouTube Studio counts as signed in from its address, even with nothing rendered yet', async () => {
   const context = await browser.newContext();
   // A hidden tab may leave Studio's custom elements without a size, so they never look "visible".

@@ -250,16 +250,16 @@ export async function advanceToVisibility(page: Page, onRated: () => void = () =
   let rated = false;
   for (let i = 0; i < 8; i++) {
     if (await findVisible(page, YT.visibilityStep, 0)) return null;
-    if (!(await pollUntil(async () => (await observeOnly(next)).enabled, 4000, 250))) {
-      const onAdStep = await onAdSuitabilityStep(page);
-      if (rated || !onAdStep) {
-        log(`Next stays disabled on "${(await currentStepName(page)) || '?'}"${onAdStep ? ' after answering Ad suitability' : ''}`);
-        break;
-      }
+    // Answer the rating as soon as its step shows: Next stays disabled there until it's submitted.
+    if (!rated && (await onAdSuitabilityStep(page))) {
       await rateNoneOfTheAbove(page);
       rated = true;
       onRated();
       continue;
+    }
+    if (!(await pollUntil(async () => (await observeOnly(next)).enabled, 4000, 250))) {
+      log(`Next stays disabled on "${(await currentStepName(page)) || '?'}"${rated ? ' after answering Ad suitability' : ''}`);
+      break;
     }
     await safeClick(next, 'Next', { forbiddenSelectors: YT.forbidden });
     const e = await dialogError(page);
@@ -293,11 +293,19 @@ async function publishVideo(ctx: PrepareContext) {
   const sel = YT.visibility[vis];
   if (!(await isChecked(page, sel))) await safeClick(page.locator(sel), `Visibility: ${vis}`, { forbiddenSelectors: YT.forbidden });
   if (!(await isChecked(page, sel))) throw new Error(`Could not select "${vis}" visibility.`);
+  // Studio then shows its own dialog above the upload dialog, which stays open with Publish greyed:
+  // "Video published" / "Vidéo mise en ligne", or "Video processing" (public once processed). Any new
+  // dialog without the upload dialog's button and without a Publish button means YouTube took it.
+  const accepted = page
+    .getByRole('dialog')
+    .filter({ visible: true })
+    .filter({ hasNot: page.locator('#done-button') })
+    .filter({ hasNot: page.getByRole('button', { name: YT.confirmPublish }) });
+  const dialogsBefore = await accepted.count();
   await ctx.publishClick(page.locator(YT.doneButton), vis === 'public' ? 'Publish' : 'Save');
   // A public video asks to confirm with a second Publish, in a dialog above the upload dialog.
   const confirm = page.getByRole('button', { name: YT.confirmPublish }).filter({ visible: true }).and(page.locator(`:not(${YT.doneButton}, ${YT.doneButton} *)`));
   let confirmed = false;
-  // Studio then swaps the upload dialog for "Video published"/"Video saved" (or closes it).
   const done = await pollUntil(async () => {
     const e = await dialogError(page);
     if (e) throw new Error(`YouTube reported: ${e}`);
@@ -306,8 +314,8 @@ async function publishVideo(ctx: PrepareContext) {
       await ctx.publishClick(confirm, 'Publish (confirm)');
       return false;
     }
-    return !!(await findVisible(page, YT.publishedDialog, 0)) || !(await findVisible(page, [YT.doneButton], 0));
-  }, 90_000, 1000);
+    return (await accepted.count()) > dialogsBefore || !!(await findVisible(page, YT.publishedDialog, 0)) || !(await findVisible(page, [YT.doneButton], 0));
+  }, 90_000, 500);
   if (!done) throw new Error('YouTube did not confirm: the upload dialog is still open.');
   ctx.check(`Video ${vis === 'public' ? 'published' : `saved as ${vis}`}`, 'pass');
 }
