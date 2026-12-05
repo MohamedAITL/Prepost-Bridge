@@ -8,6 +8,10 @@ export const META = {
   nextButton: /^(next|suivant|التالي)$/i,
   /** Reel "Thumbnail" section: Choose suggested / Choose frame / Upload image (seen 2026-10). */
   reelThumbnailUpload: /^(upload image|importer une image|télécharger une image|تحميل صورة)$/i,
+  /** Reel "Thumbnail" option (seen 2026-12): reveals a link of the same name that opens a frame picker. */
+  reelChooseFrame: /^(choose frame|choisir une image|اختيار إطار)$/i,
+  /** The frame picker's own save button (seen 2026-12: "Save thumbnail"). */
+  frameSave: /^(save thumbnail|enregistrer la miniature|حفظ الصورة المصغرة)$/i,
   /** After a thumbnail is uploaded, the "Upload image" link becomes "Change image". */
   reelThumbnailChange: /^(change image|changer l['’]image|modifier l['’]image|تغيير الصورة)$/i,
   /** Save/apply inside a thumbnail editor dialog, if one appears after choosing the image. */

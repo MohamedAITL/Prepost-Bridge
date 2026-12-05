@@ -205,6 +205,12 @@ export async function setFieldValue(field: Locator, value: string): Promise<void
   }, value);
 }
 
+/** Move a range slider to its start with a real Home key press, which the page's own code sees. */
+export async function sliderToStart(page: Page, slider: Locator): Promise<void> {
+  await slider.focus();
+  await page.keyboard.press('Home');
+}
+
 /**
  * Type a space in a filled field and delete it: the text stays the same, but editors that only
  * react to key presses (X's 2026-11 composer keeps Post disabled otherwise) see it.

@@ -697,7 +697,8 @@ test('YouTube post mode: opens Posts tab, fills text, attaches images, never cli
   await context.close();
 });
 
-// Mirrors Business Suite's "Create reel" composer recorded on 2026-10-16 (Create → Edit → Share).
+// Mirrors Business Suite's "Create reel" composer recorded on 2026-10-16 (Create → Edit → Share), with
+// the Thumbnail options and frame picker recorded on 2026-12-05 (its slider starts at 3 s here).
 const META_REEL_FIXTURE = `<!doctype html><meta charset="utf-8">
 <a href="/latest/home?asset_id=1">Home</a>
 <h1 id="h">Create reel</h1>
@@ -706,7 +707,9 @@ const META_REEL_FIXTURE = `<!doctype html><meta charset="utf-8">
 <div id="preview"></div>
 <div role="textbox" contenteditable="true" aria-label="Write into the dialogue box to include text with your post." style="min-height:30px"></div>
 <h3>Thumbnail</h3>
-<button id="thumb-up" aria-pressed="false">Upload image</button>
+<div role="group"><button aria-pressed="true">Choose suggested</button><button id="thumb-frame" aria-pressed="false">Choose frame</button><button id="thumb-up" aria-pressed="false">Upload image</button></div>
+<div id="frame-area" hidden><h4>Choose frame</h4><a href="#" id="frame-link">Choose frame</a></div>
+<div role="dialog" id="picker" hidden><h2>Choose frame</h2><button class="x">Close</button><span id="ts">00:00:03</span><input type="range" id="slider" min="0" max="6" step="0.1" value="3"><button class="x">Cancel</button><button id="frame-save">Save thumbnail</button></div>
 <div id="thumb-area" hidden><a href="#" id="thumb-link">Upload image</a><input id="thumb-file" type="file" accept="image/*" style="display:none"><div id="thumb-preview"></div></div>
 <div><button id="carousel-next" onclick="window.carousel=(window.carousel||0)+1">Next</button></div>
 <button id="next" disabled>Next</button>
@@ -725,6 +728,11 @@ const META_REEL_FIXTURE = `<!doctype html><meta charset="utf-8">
   };
   document.getElementById('share').onclick = () => { window.published = true; };
   document.getElementById('thumb-up').onclick = () => { document.getElementById('thumb-up').setAttribute('aria-pressed', 'true'); document.getElementById('thumb-area').hidden = false; };
+  document.getElementById('thumb-frame').onclick = () => { document.getElementById('thumb-frame').setAttribute('aria-pressed', 'true'); document.getElementById('frame-area').hidden = false; };
+  document.getElementById('frame-link').onclick = (e) => { e.preventDefault(); document.getElementById('picker').hidden = false; };
+  document.getElementById('slider').oninput = (e) => { document.getElementById('ts').textContent = '00:00:0' + Math.floor(e.target.value); };
+  document.getElementById('frame-save').onclick = () => { window.frameSaved = document.getElementById('slider').value; document.getElementById('picker').hidden = true; };
+  document.querySelectorAll('#picker .x').forEach((b) => (b.onclick = () => (document.getElementById('picker').hidden = true)));
   document.getElementById('thumb-link').onclick = (e) => { e.preventDefault(); document.getElementById('thumb-file').click(); };
   document.getElementById('thumb-file').onchange = () => { const i = document.createElement('img'); i.width = 90; i.height = 160; i.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; document.getElementById('thumb-preview').append(i); };
 </script>`;
@@ -749,6 +757,27 @@ const META_POST_TO_FIXTURE = META_REEL_FIXTURE.replace(
   draw();
 </script>`,
 );
+
+test('Meta Reel without a thumbnail: its first frame is chosen and saved, and Share is never clicked', async () => {
+  const { metaModule } = await import('../server/platforms/meta');
+  const context = await browser.newContext();
+  await context.route('https://business.facebook.com/**', (route) => route.fulfill({ contentType: 'text/html', body: META_REEL_FIXTURE }));
+  const page = await context.newPage();
+  const { ctx, checks } = testContext(page, {
+    targets: ['facebook'],
+    text: 'Reel sans miniature',
+    media: [{ item: { id: 'v', name: 'clip.mp4', mime: 'video/mp4', size: 24, kind: 'video', source: 'upload' }, path: path.join(tmp, 'clip.mp4') }],
+    thumbnail: null,
+    meta: { page: 'Chouf TV Live', confirmDestinations: false, videoAs: 'reel' },
+  });
+  await metaModule.prepare(ctx);
+  assert.equal(await page.evaluate(() => (window as unknown as { frameSaved?: string }).frameSaved), '0', 'the picker was moved to the start (it opened at 3 s) and saved');
+  assert.equal(await page.locator('#picker').isVisible(), false);
+  assert.equal(checks.find((c) => c.label === 'Reel thumbnail: first frame')?.state, 'pass', JSON.stringify(checks));
+  assert.equal(await page.locator('#h').innerText(), 'Share reel');
+  assert.equal(await page.evaluate(() => (window as unknown as { published: boolean }).published), false);
+  await context.close();
+});
 
 test('Meta: Facebook only stays Facebook only, even when adding the video puts Instagram back in "Post to"', async () => {
   const { metaModule } = await import('../server/platforms/meta');

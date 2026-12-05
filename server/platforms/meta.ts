@@ -1,5 +1,5 @@
 import type { Locator, Page } from 'playwright';
-import { fieldContains, fillTextField, findAttached, findVisible, pollUntil, requireVisible, setFiles, visibleText, openUrl } from '../automation/helpers';
+import { fieldContains, fillTextField, findAttached, findVisible, pollUntil, requireVisible, setFiles, sliderToStart, visibleText, openUrl } from '../automation/helpers';
 import { observeOnly, safeClick } from '../automation/safeActions';
 import { detectSessionWith, openWithSession } from '../automation/session';
 import { DESTINATION_LABELS, type MetaPage } from '../../shared/types';
@@ -78,6 +78,39 @@ async function setReelThumbnail(ctx: PrepareContext, page: Page, coverPath: stri
   const chosen = await pollUntil(async () => (await changeLink.count()) > 0 || (await countMediaPreviews(page)) > before, 20_000, 500);
   ctx.check('Reel thumbnail uploaded', chosen ? 'pass' : 'unverified', chosen ? undefined : 'Check the thumbnail in the tab.');
   if (!chosen) await ctx.snapshot('meta-reel-thumbnail');
+}
+
+/**
+ * Reel without a thumbnail of yours: its first frame. "Choose frame" reveals a link of the same name
+ * that opens a picker on a slider at 00:00:00 (seen 2026-12); it's moved to the start anyway, then
+ * "Save thumbnail". Never blocks the Reel: if anything differs, Meta's own pick stays (checked).
+ */
+async function chooseFirstFrame(ctx: PrepareContext, page: Page) {
+  const label = 'Reel thumbnail: first frame';
+  const picker = page.getByRole('dialog').filter({ has: page.locator('input[type="range"]') }).filter({ visible: true }).first();
+  try {
+    // Suggested · Frame · Upload: by name, else the middle option of the group that holds "Upload image".
+    const options = page.getByRole('group').filter({ has: page.getByRole('button', { name: META.reelThumbnailUpload }) }).filter({ visible: true }).first();
+    const named = options.getByRole('button', { name: META.reelChooseFrame });
+    const option = (await named.count()) ? named.first() : options.getByRole('button').nth(1);
+    if ((await option.getAttribute('aria-pressed')) !== 'true') await safeClick(option, 'Thumbnail: Choose frame', { forbiddenSelectors: META.forbidden });
+    const link = page.getByRole('link', { name: (await option.innerText()).trim(), exact: true }).filter({ visible: true }).first();
+    await safeClick(link, 'Open the frame picker', { forbiddenSelectors: META.forbidden, timeout: 10_000 });
+    await picker.waitFor({ state: 'visible', timeout: 15_000 });
+    const slider = picker.locator('input[type="range"]').first();
+    await sliderToStart(page, slider);
+    const atStart = (await slider.inputValue()) === ((await slider.getAttribute('min')) ?? '0');
+    if (!atStart) throw new Error(`the frame slider stayed at ${await slider.inputValue()}`);
+    await safeClick(picker.getByRole('button', { name: META.frameSave }), 'Save thumbnail', { forbiddenSelectors: META.forbidden, allowLabels: META.frameSave, timeout: 5000 });
+    if (!(await pollUntil(async () => !(await picker.isVisible().catch(() => false)), 15_000))) throw new Error('the frame picker did not close');
+    ctx.check(label, 'pass');
+  } catch (e) {
+    ctx.log(`First frame as thumbnail: ${(e as Error).message}`, 'warn');
+    await ctx.snapshot('meta-reel-first-frame');
+    const close = picker.getByRole('button', { name: /^(cancel|close|annuler|fermer|إلغاء|إغلاق)/i }).first();
+    if (await close.count()) await safeClick(close, 'Close the frame picker', { forbiddenSelectors: META.forbidden }).catch(() => undefined);
+    ctx.check(label, 'unverified', "Couldn't choose the first frame; Meta's own thumbnail stays. Check it in the tab.");
+  }
 }
 
 /**
@@ -532,6 +565,7 @@ export const metaModule: PlatformModule = {
     }
 
     if (reel && content.thumbnail) await ctx.step('Set Reel thumbnail', () => setReelThumbnail(ctx, page, content.thumbnail!.path));
+    else if (reel) await ctx.step('Choose the first frame as thumbnail', () => chooseFirstFrame(ctx, page));
     if (reel) await advanceReel(ctx, page);
     await ctx.hideTab();
 
