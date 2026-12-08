@@ -86,7 +86,31 @@ export function Dashboard() {
     [update],
   );
 
-  // Find the engine, then load what it knows (media, Pages, channels).
+  /** Load what the engine knows (its files, Pages, channels, profiles): on start and after a reconnect. */
+  const loadFromEngine = useCallback(() => {
+    // The engine may have restarted (it clears uploads): drop references to files it no longer has.
+    api.listMedia().then((media) =>
+      updateAll((d) => {
+        const ids = new Set(media.map((m) => m.id));
+        // Each post keeps only the media it already referenced that still exists.
+        const mine = d.media.filter((m) => ids.has(m.id));
+        const mineIds = new Set(mine.map((m) => m.id));
+        return {
+          ...d,
+          media: mine,
+          coverId: d.coverId && mineIds.has(d.coverId) ? d.coverId : null,
+          youtube: { ...d.youtube, thumbnailId: d.youtube.thumbnailId && mineIds.has(d.youtube.thumbnailId) ? d.youtube.thumbnailId : null },
+          platforms: Object.fromEntries(Object.entries(d.platforms).map(([k, v]) => [k, v.mediaIds ? { ...v, mediaIds: v.mediaIds.filter((x) => mineIds.has(x)) } : v])) as typeof d.platforms,
+        };
+      }),
+    );
+    api.getMetaPages().then(({ pages }) => applyMetaPages(pages));
+    api.getYouTubeChannels().then(({ channels }) => applyYtChannels(channels));
+    api.getWhatsAppChannels().then(({ channels }) => applyWaChannels(channels)).catch(() => undefined);
+    api.getProfiles().then(({ profiles }) => setProfiles(profiles)).catch(() => undefined);
+  }, [updateAll, applyMetaPages, applyYtChannels, applyWaChannels]);
+
+  // Find the engine, then load what it knows.
   useEffect(() => {
     let alive = true;
     connectEngine()
@@ -94,32 +118,28 @@ export function Dashboard() {
         if (!alive) return;
         if (choices) return setEngineChoices(choices);
         setEngine('up');
-        // The engine may have restarted (it clears uploads): drop references to files it no longer has.
-        api.listMedia().then((media) =>
-          updateAll((d) => {
-            const ids = new Set(media.map((m) => m.id));
-            // Each post keeps only the media it already referenced that still exists.
-            const mine = d.media.filter((m) => ids.has(m.id));
-            const mineIds = new Set(mine.map((m) => m.id));
-            return {
-              ...d,
-              media: mine,
-              coverId: d.coverId && mineIds.has(d.coverId) ? d.coverId : null,
-              youtube: { ...d.youtube, thumbnailId: d.youtube.thumbnailId && mineIds.has(d.youtube.thumbnailId) ? d.youtube.thumbnailId : null },
-              platforms: Object.fromEntries(Object.entries(d.platforms).map(([k, v]) => [k, v.mediaIds ? { ...v, mediaIds: v.mediaIds.filter((x) => mineIds.has(x)) } : v])) as typeof d.platforms,
-            };
-          }),
-        );
-        api.getMetaPages().then(({ pages }) => applyMetaPages(pages));
-        api.getYouTubeChannels().then(({ channels }) => applyYtChannels(channels));
-        api.getWhatsAppChannels().then(({ channels }) => applyWaChannels(channels)).catch(() => undefined);
-        api.getProfiles().then(({ profiles }) => setProfiles(profiles)).catch(() => undefined);
+        loadFromEngine();
       })
       .catch(() => alive && setEngine('down'));
     return () => {
       alive = false;
     };
-  }, [updateAll, applyMetaPages, applyYtChannels, applyWaChannels]);
+  }, [loadFromEngine]);
+
+  // Engine gone (restarted, or the computer slept): keep trying, so the page never needs a reload.
+  useEffect(() => {
+    if (engine !== 'down') return;
+    const timer = setInterval(() => {
+      connectEngine()
+        .then((choices) => {
+          if (choices) return setEngineChoices(choices);
+          setEngine('up');
+          loadFromEngine();
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [engine, loadFromEngine]);
 
   useEffect(() => {
     if (engine !== 'up') return;
@@ -347,7 +367,7 @@ export function Dashboard() {
       {browser?.mode === 'extension' && !browser.bridge.extensionConnected && <BridgeSetup browser={browser} />}
       {!IS_HOSTED && engine === 'down' && (
         <div className="banner error" role="alert">
-          <WarningCircleIcon size={18} aria-hidden /> The engine isn't running. Start it with <code>npm start</code>, then reload this page.
+          <WarningCircleIcon size={18} aria-hidden /> The engine isn't running. Start it with <code>npm start</code>; this page reconnects by itself.
         </div>
       )}
       {notice && (

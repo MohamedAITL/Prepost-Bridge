@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { emptyDraft, emptyPlatformConfig, type BatchPost, type DestinationId, type Draft, type PlatformConfig } from '../../shared/types';
 import { followYouTubeMedia, youtubeTypeFor } from '../../shared/validation';
 
-// Posts (text and per-platform settings) live in sessionStorage: they survive a reload but
+// Posts (text, media references and per-platform settings) live in sessionStorage: they survive a reload but
 // disappear when the tab is closed. Only non-sensitive defaults go to localStorage.
 const BATCH_KEY = 'spa.batch.v1';
 const OLD_DRAFT_KEY = 'spa.draft.v3';
@@ -19,7 +19,7 @@ interface Prefs {
 interface StoredPost {
   id: string;
   title: string;
-  draft: Omit<Draft, 'media'>;
+  draft: Draft;
   profile?: string;
 }
 
@@ -71,11 +71,11 @@ function emptyPlatformConfigFrom(cfg: PlatformConfig): PlatformConfig {
 
 function mergeDraft(saved: Partial<Draft>): Draft {
   const base = emptyDraft();
-  // Media comes back from the engine (it owns the files), so it's never restored from storage.
+  // Media references come back too; the dashboard drops any the engine no longer has (it restarted).
   return {
     ...base,
     ...saved,
-    media: [],
+    media: saved.media ?? [],
     platforms: { ...base.platforms, ...saved.platforms },
     youtube: { ...base.youtube, ...saved.youtube },
     meta: { ...base.meta, ...saved.meta },
@@ -100,10 +100,7 @@ export function useBatch() {
   const active = useMemo(() => posts.find((p) => p.id === activeId) ?? posts[0], [posts, activeId]);
 
   useEffect(() => {
-    const stored: StoredPost[] = posts.map(({ id, title, draft, profile }) => {
-      const { media: _m, ...rest } = draft;
-      return { id, title, draft: rest, profile };
-    });
+    const stored: StoredPost[] = posts.map(({ id, title, draft, profile }) => ({ id, title, draft, profile }));
     safeSet(() => sessionStorage, BATCH_KEY, stored);
     // Defaults follow the active post.
     const d = active.draft;
