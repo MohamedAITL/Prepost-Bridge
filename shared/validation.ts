@@ -142,14 +142,23 @@ export function youtubeTypeFor(draft: Draft): Draft['youtube']['postType'] {
   return selectedMedia(draft, 'youtube').some((m) => m.kind === 'video') ? 'video' : 'post';
 }
 
+/** Meta gets one file and it's a video: a Reel (Facebook shares videos as Reels; Instagram has no video posts). */
+export function metaGetsSingleVideo(draft: Draft): boolean {
+  const media = selectedMedia(draft, 'facebook');
+  return media.length === 1 && media[0].kind === 'video';
+}
+
 /**
- * YouTube's type follows its media: when the media YouTube gets gains a video it becomes a video,
- * when it loses its last one a channel post. A type you pick by hand in between is kept.
+ * Settings that follow the media when it changes; a choice made by hand in between is kept.
+ * YouTube: gaining a video makes it a video, losing the last one a channel post.
+ * Meta: becoming a single video makes it a Reel.
  */
-export function followYouTubeMedia(before: Draft, after: Draft): Draft {
+export function followMedia(before: Draft, after: Draft): Draft {
+  let next = after;
   const type = youtubeTypeFor(after);
-  if (type === youtubeTypeFor(before) || after.youtube.postType === type) return after;
-  return { ...after, youtube: { ...after.youtube, postType: type } };
+  if (type !== youtubeTypeFor(before) && after.youtube.postType !== type) next = { ...next, youtube: { ...next.youtube, postType: type } };
+  if (metaGetsSingleVideo(after) && !metaGetsSingleVideo(before) && after.meta.videoAs !== 'reel') next = { ...next, meta: { ...next.meta, videoAs: 'reel' } };
+  return next;
 }
 
 function checkMediaAgainstRule(items: MediaItem[], rule: MediaRule | null, kindLabel: string, d: DestinationId, issues: Issue[]) {

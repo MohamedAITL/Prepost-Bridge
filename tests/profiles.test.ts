@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft, type Draft } from '../shared/types';
 import { applyProfile, fitProfile, hasChoices, keepSavedPages, matchingProfile, nameTaken, profileFromDraft, putProfile, setPlatformOn } from '../shared/profiles';
-import { followYouTubeMedia, youtubeTypeFor } from '../shared/validation';
+import { followMedia, youtubeTypeFor } from '../shared/validation';
 import { parseProfiles } from '../server/services/contentValidator';
 
 function draftWith(edit: (d: Draft) => void): Draft {
@@ -92,15 +92,28 @@ test('YouTube: its type follows the media YouTube gets; a type picked by hand st
   // Turned on (by hand or by a profile) before the video is added: a channel post; the video makes it a video.
   let d = setPlatformOn(emptyDraft(), 'youtube', true);
   assert.equal(d.youtube.postType, 'post');
-  d = followYouTubeMedia(d, { ...d, media: [video] });
+  d = followMedia(d, { ...d, media: [video] });
   assert.equal(d.youtube.postType, 'video');
   // Turned on with the video already there: a video, even when the last post was a channel post.
   assert.equal(setPlatformOn(draftWith((x) => { x.media = [video]; x.youtube.postType = 'post'; }), 'youtube', true).youtube.postType, 'video');
   // A channel post picked by hand stays while YouTube's media keeps its video...
   const picked = { ...d, youtube: { ...d.youtube, postType: 'post' as const } };
-  assert.equal(followYouTubeMedia(picked, { ...picked, media: [video, image] }).youtube.postType, 'post');
+  assert.equal(followMedia(picked, { ...picked, media: [video, image] }).youtube.postType, 'post');
   // ...and the last video going makes it a channel post.
-  assert.equal(followYouTubeMedia(d, { ...d, media: [image] }).youtube.postType, 'post');
+  assert.equal(followMedia(d, { ...d, media: [image] }).youtube.postType, 'post');
   // YouTube-only images instead of the shared video: YouTube gets no video.
   assert.equal(youtubeTypeFor(draftWith((x) => { x.media = [video, { ...image, youtubeOnly: true }]; })), 'post');
+});
+
+test('Meta: a single video becomes a Reel when it arrives, even if "Regular post" was remembered; picked by hand it stays', () => {
+  const video = { id: 'v', name: 'reel.mp4', mime: 'video/mp4', size: 1, kind: 'video' as const, source: 'upload' as const };
+  const image = { id: 'i', name: 'a.png', mime: 'image/png', size: 1, kind: 'image' as const, source: 'upload' as const };
+  const remembered = draftWith((x) => { x.meta.videoAs = 'post'; }); // copied from an earlier post
+  const reel = followMedia(remembered, { ...remembered, media: [video] });
+  assert.equal(reel.meta.videoAs, 'reel');
+  const picked = { ...reel, meta: { ...reel.meta, videoAs: 'post' as const } };
+  assert.equal(followMedia(picked, { ...picked, sharedText: 'edited' }).meta.videoAs, 'post', 'Regular post picked by hand stays');
+  assert.equal(followMedia(remembered, { ...remembered, media: [video, image] }).meta.videoAs, 'post', 'several files are not a Reel');
+  const withImage = { ...remembered, media: [video, image] };
+  assert.equal(followMedia(withImage, { ...withImage, media: [video] }).meta.videoAs, 'reel', 'down to one video: a Reel');
 });
