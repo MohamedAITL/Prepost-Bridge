@@ -242,6 +242,35 @@ test('Meta auto-publish: confirmed by the real "Your post is published" dialog, 
   await context.close();
 });
 
+test('Meta Reel, long video: the offered playlist of auto-clipped reels is always skipped; the reel counts as posted', async () => {
+  const context = await browser.newContext();
+  // Seen 2026-12-03 after Share on a 3:47 video: "Create reels playlist" under this dialog.
+  const body = `<!doctype html><meta charset="utf-8">
+    <button>Share</button>
+    <script>
+      document.querySelector('button').addEventListener('click', () => {
+        window.published = true;
+        setTimeout(() => {
+          document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><button>Close</button><h4>Your reel is processing...</h4><h3>A playlist of your auto-clipped reels has been created</h3><p>Some creators have seen more reach when they publish a playlist of reels.</p><button id="skip">Skip</button><button id="see">See playlist</button></div>');
+          document.getElementById('skip').onclick = () => { window.skipped = true; document.querySelector('[role=dialog]').remove(); };
+          document.getElementById('see').onclick = () => { window.sawPlaylist = true; };
+        }, 500);
+      });
+    </script>`;
+  await context.route('https://business.facebook.com/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+  const page = await context.newPage();
+  await page.goto('https://business.facebook.com/latest/reels_composer');
+  const { ctx, checks } = testContext(page, { targets: ['facebook' as const], text: 'x', media: [] }, true);
+  const started = Date.now();
+  await metaModule.publish(ctx);
+  const win = await page.evaluate(() => { const w = window as unknown as { skipped?: boolean; sawPlaylist?: boolean }; return { skipped: w.skipped, sawPlaylist: w.sawPlaylist }; });
+  assert.ok(Date.now() - started < 10_000, 'confirmed within seconds');
+  assert.equal(win.skipped, true);
+  assert.equal(win.sawPlaylist, undefined, 'never "See playlist"');
+  assert.match(checks.find((c) => c.label === 'Published on Meta' && c.state === 'pass')?.detail ?? '', /playlist .* skipped/);
+  await context.close();
+});
+
 test('Meta Reel: the "Reel processing … will be published" dialog counts as accepted', async () => {
   const context = await browser.newContext();
   const page = await context.newPage();

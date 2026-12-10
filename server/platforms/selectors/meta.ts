@@ -66,10 +66,17 @@ export const META = {
    * it will be published".
    */
   publishedText: [
-    /your (post|reel) (is|was|has been) (published|shared|live)|once your reel finishes processing/i,
+    /your (post|reel) (is|was|has been) (published|shared|live)|once your reel finishes processing|your reel is processing/i,
     /votre (publication|reel) (est|a été) (publiée?|partagée?|en ligne)|une fois (le traitement de )?votre reel/i,
     /تم نشر|تمت مشاركة/,
   ],
+  /**
+   * Seen 2026-12-03 after sharing a 3:47 video: "Create reels playlist" opens under a dialog "Your
+   * reel is processing… / A playlist of your auto-clipped reels has been created" with Skip and See
+   * playlist. The reel itself is already processing; you chose to always skip the playlist.
+   */
+  autoClipPlaylist: /auto-clipped reels|playlist of your reels|liste de lecture|قائمة تشغيل/i,
+  skipButton: /^(skip|ignorer|passer|تخطي)$/i,
   /** Final submission controls; observed in prepare, pressed only by publish() with auto-publish on. */
   publishButton: /^(publish|schedule|share|share now|publier|partager|programmer|نشر|مشاركة|جدولة)$/i,
   forbidden: ['[aria-label="Publish"]', '[aria-label="Schedule"]', '[aria-label="Publier"]', '[aria-label="Programmer"]', '[aria-label="نشر"]'],

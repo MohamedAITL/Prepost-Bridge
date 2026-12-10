@@ -580,13 +580,21 @@ export const metaModule: PlatformModule = {
     const start = page.url();
     await ctx.publishClick(button, 'Publish');
     // Business Suite confirms with a "Your post is published" dialog (or leaves the composer).
+    let skippedPlaylist = false;
+    const playlist = page.getByRole('dialog').filter({ hasText: META.autoClipPlaylist }).filter({ visible: true });
     const done = await pollUntil(async () => {
+      // A long video: Meta offers to cut it into a playlist of short reels. Always skipped: one reel.
+      if (await playlist.count()) {
+        await safeClick(playlist.getByRole('button', { name: META.skipButton }).first(), 'Skip the playlist of auto-clipped reels', { forbiddenSelectors: META.forbidden });
+        skippedPlaylist = true;
+        return true;
+      }
       if ((page.url() !== start && !/composer/.test(page.url())) || (await publishedDialogShown(page))) return true;
       const err = await visibleText(page, META.mediaErrors);
       if (err) throw new Error(`Meta reported: ${err}`);
       return false;
     }, 120_000, 1000);
     if (!done) throw new Error('Meta did not confirm: the composer is still open.');
-    ctx.check('Published on Meta', 'pass');
+    ctx.check('Published on Meta', 'pass', skippedPlaylist ? 'As one reel: the playlist of auto-clipped reels Meta offered was skipped.' : undefined);
   },
 };
