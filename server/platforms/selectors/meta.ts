@@ -77,7 +77,5 @@ export const META = {
    */
   autoClipPlaylist: /auto-clipped reels|playlist of your reels|liste de lecture|قائمة تشغيل/i,
   skipButton: /^(skip|ignorer|passer|تخطي)$/i,
-  /** Final submission controls; observed in prepare, pressed only by publish() with auto-publish on. */
-  publishButton: /^(publish|schedule|share|share now|publier|partager|programmer|نشر|مشاركة|جدولة)$/i,
   forbidden: ['[aria-label="Publish"]', '[aria-label="Schedule"]', '[aria-label="Publier"]', '[aria-label="Programmer"]', '[aria-label="نشر"]'],
 };

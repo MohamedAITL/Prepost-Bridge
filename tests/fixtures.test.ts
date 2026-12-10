@@ -826,6 +826,27 @@ test('Meta: Facebook only stays Facebook only, even when adding the video puts I
   await context.close();
 });
 
+test('Meta: a "Publish now" final button counts, and a zero-size button of the same kind never hides it ("Composer ready")', async () => {
+  const { metaModule } = await import('../server/platforms/meta');
+  const context = await browser.newContext();
+  // A collapsed (zero-size) "Share" before the real one, and the real one labelled "Publish now".
+  const body = META_REEL_FIXTURE.replace('<h1 id="h">Create reel</h1>', '<button style="position:absolute;width:0;height:0;padding:0;border:0;overflow:hidden">Share</button>\n<h1 id="h">Create reel</h1>').replace('<button id="share" hidden>Share</button>', '<button id="share" hidden>Publish now</button>');
+  await context.route('https://business.facebook.com/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+  const page = await context.newPage();
+  const { ctx, checks } = testContext(page, {
+    targets: ['facebook'],
+    text: 'x',
+    media: [{ item: { id: 'v', name: 'clip.mp4', mime: 'video/mp4', size: 24, kind: 'video', source: 'upload' }, path: path.join(tmp, 'clip.mp4') }],
+    thumbnail: null,
+    meta: { page: 'Chouf TV Live', confirmDestinations: false, videoAs: 'reel' },
+  });
+  await metaModule.prepare(ctx);
+  assert.equal(checks.find((c) => c.label === 'Reel at the Share step')?.state, 'pass', JSON.stringify(checks));
+  assert.equal(checks.find((c) => c.label === 'Reel ready')?.state, 'pass', JSON.stringify(checks));
+  assert.equal(await page.evaluate(() => (window as unknown as { published: boolean }).published), false);
+  await context.close();
+});
+
 test('Meta Reel: fills text, adds the video, clicks Next to the Share step, never clicks Share', async () => {
   const { metaModule } = await import('../server/platforms/meta');
   const context = await browser.newContext();

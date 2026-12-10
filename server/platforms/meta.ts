@@ -114,6 +114,12 @@ async function chooseFirstFrame(ctx: PrepareContext, page: Page) {
 }
 
 /**
+ * The Publish (posts) or Share (Reels) button on screen, never Schedule: the footer one is the last.
+ * Only visible ones count: Business Suite can keep hidden buttons of the same name elsewhere.
+ */
+const finalButton = (page: Page) => page.getByRole('button', { name: META.finalButton }).filter({ visible: true }).last();
+
+/**
  * Which Reel step is showing, as its visible section headings ("Post to", "Thumbnail"… on Create;
  * "Scheduling options"… on Share). The page title stays "Create reel" on every step.
  */
@@ -128,9 +134,9 @@ async function reelStepSignature(page: Page): Promise<string> {
 async function advanceReel(ctx: PrepareContext, page: Page) {
   // The thumbnail carousel has its own "Next": the step button is the last one (page footer).
   const next = page.getByRole('button', { name: META.nextButton }).filter({ visible: true }).last();
-  const finalButton = page.getByRole('button', { name: META.publishButton });
+  const final = finalButton(page);
   for (let i = 0; i < 4; i++) {
-    if ((await observeOnly(finalButton)).visible) break;
+    if ((await observeOnly(final)).visible) break;
     const state = await observeOnly(next);
     if (!state.visible) break;
     if (!state.enabled) {
@@ -146,9 +152,9 @@ async function advanceReel(ctx: PrepareContext, page: Page) {
     const before = await reelStepSignature(page);
     await ctx.step(`Click Next (${i + 1})`, () => safeClick(next, 'Next', { forbiddenSelectors: META.forbidden }));
     // Wait for the step to change: the final button appears, or the step's sections change.
-    await pollUntil(async () => (await observeOnly(finalButton)).visible || (await reelStepSignature(page)) !== before, 15_000, 300);
+    await pollUntil(async () => (await observeOnly(final)).visible || (await reelStepSignature(page)) !== before, 15_000, 300);
   }
-  const reached = (await observeOnly(finalButton)).visible;
+  const reached = (await observeOnly(final)).visible;
   ctx.check('Reel at the Share step', reached ? 'pass' : 'unverified', reached ? undefined : 'Check the remaining Reel steps in the tab.');
   if (!reached) await ctx.snapshot('meta-reel-step');
 }
@@ -523,8 +529,8 @@ export const metaModule: PlatformModule = {
       const timeout = 60_000 + Math.ceil(totalBytes / (256 * 1024)) * 1000;
       const expected = content.media.length;
       // Posts enable Publish once uploads finish; the Reel composer enables Next.
-      const publish = reel ? page.getByRole('button', { name: META.nextButton }).filter({ visible: true }).last() : page.getByRole('button', { name: META.publishButton });
-      const reelFinal = page.getByRole('button', { name: META.finalButton }).filter({ visible: true });
+      const publish = reel ? page.getByRole('button', { name: META.nextButton }).filter({ visible: true }).last() : finalButton(page);
+      const reelFinal = finalButton(page);
       let enabledSince = 0;
       const result = await ctx.step('Wait for media processing', () =>
         pollUntil(async () => {
@@ -569,14 +575,15 @@ export const metaModule: PlatformModule = {
     if (reel) await advanceReel(ctx, page);
     await ctx.hideTab();
 
-    const publish = await observeOnly(page.getByRole('button', { name: META.publishButton }));
-    ctx.check(`${reel ? 'Reel' : 'Composer'} ready`, publish.visible ? 'pass' : 'unverified');
+    // The button can show up a moment after the media finishes processing.
+    const ready = await pollUntil(async () => (await observeOnly(finalButton(page))).visible, 20_000, 500);
+    ctx.check(`${reel ? 'Reel' : 'Composer'} ready`, ready ? 'pass' : 'unverified', ready ? undefined : 'No Publish or Share button on the page; check the composer in the tab.');
+    if (!ready) await ctx.snapshot('meta-ready');
   },
 
   async publish(ctx) {
     const { page } = ctx;
-    // Publish (posts) or Share (Reels), never Schedule. The footer button is the last match.
-    const button = page.getByRole('button', { name: META.finalButton }).filter({ visible: true }).last();
+    const button = finalButton(page);
     const start = page.url();
     await ctx.publishClick(button, 'Publish');
     // Business Suite confirms with a "Your post is published" dialog (or leaves the composer).
