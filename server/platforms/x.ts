@@ -63,6 +63,7 @@ export const xModule: PlatformModule = {
       if (err) throw new Error(`X rejected the media: ${err}`);
       const shown = await page.locator(X.attachmentMedia).count();
       ctx.check(`Media attached (${expected})`, done ? 'pass' : shown > 0 ? 'unverified' : 'fail', done ? undefined : `Composer shows ${shown} preview(s); upload may still be processing.`);
+      if (!done) await ctx.snapshot('x-media');
       await ctx.hideTab();
     }
 
@@ -73,12 +74,14 @@ export const xModule: PlatformModule = {
     if (content.text) {
       const ok = await fieldContains(box, content.text);
       ctx.check('Post text matches', ok ? 'pass' : 'fail', ok ? undefined : 'The composer text differs from your text.');
+      if (!ok) await ctx.snapshot('x-text');
     }
     // X enables Post a moment after the keystroke.
     const button = await postButton(page);
     await pollUntil(async () => (await observeOnly(button)).enabled, 5000, 250);
     const post = await observeOnly(button);
     ctx.check('Composer open with Post button', post.visible && post.enabled ? 'pass' : 'unverified', post.visible && !post.enabled ? 'Post button is disabled; X may consider the post invalid (e.g. too long).' : undefined);
+    if (!(post.visible && post.enabled)) await ctx.snapshot('x-post-button');
   },
 
   async publish(ctx) {

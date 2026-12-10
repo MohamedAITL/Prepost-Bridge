@@ -112,8 +112,9 @@ function tabKey(plan: JobPlan): string {
 }
 
 /** How many jobs of each module may run at the same time. YouTube's active channel and TikTok's
- *  single upload draft are browser-wide, so those run one at a time. */
-const MODULE_LIMITS: Record<ModuleId, number> = { youtube: 1, tiktok: 1, meta: 3, x: 2, wordpress: 2, whatsapp: 1 };
+ *  single upload draft are browser-wide, so those run one at a time. So does X: two composers at
+ *  once (one account, two tabs) lost each other's media (seen 2026-12-08 and 2026-12-10). */
+const MODULE_LIMITS: Record<ModuleId, number> = { youtube: 1, tiktok: 1, meta: 3, x: 1, wordpress: 2, whatsapp: 1 };
 const MAX_CONCURRENT = 6;
 
 class AutomationManager extends EventEmitter {
